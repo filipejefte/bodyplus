@@ -230,6 +230,10 @@
   <dialog class="dialogo" id="nuvem" aria-labelledby="nuvem-titulo">
     <form method="dialog" class="dialogo-fechar"><button class="btn-x" aria-label="Fechar"><svg class="ic" aria-hidden="true"><use href="#i-fechar"/></svg></button></form>
     <h2 id="nuvem-titulo">Salvar na nuvem</h2>
+    <div class="pix-linha nuvem-antes" id="nuvem-antes" hidden>
+      <span id="nuvem-antes-txt"></span>
+      <button class="btn btn-claro" id="nuvem-voltar">Voltar para ele</button>
+    </div>
     <div id="nuvem-desligada">
       <p>Seus treinos ficam guardados na nuvem e abrem iguais no celular ou em outro computador. Cada mudança é salva sozinha.</p>
       <p class="nota">O plano sai deste aparelho já cifrado, com uma chave que só existe no seu código: nem o Body+ consegue ler.</p>
@@ -270,8 +274,6 @@
   <datalist id="dl-catalogo"></datalist>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <!-- integrity: o navegador recusa o arquivo se o CDN servir outra coisa (trocar a versão = trocar o hash) -->
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
   <script src="web/builder.js"></script>
   <script src="web/depara.js"></script>
   <script src="web/pdf-plano.js"></script>

@@ -18,6 +18,10 @@
   const EXT_VELHA = 'A extensão do Body+ está desatualizada: na página de extensões do navegador, clique em recarregar nela, e depois recarregue esta página (Ctrl+F5).';
 
   const PLANILHA_PROJETO = 'data/treinos.xlsx';
+  // A biblioteca de planilhas (~900 KB) só vem quando alguém importa ou baixa uma planilha.
+  // integrity: o navegador recusa o arquivo se o CDN servir outra coisa (trocar a versão = trocar o hash)
+  const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+  const XLSX_SRI = 'sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw';
   // A planilha do projeto (os seus treinos) só abre sozinha rodando no seu PC.
   // No GitHub Pages, quem abre pela primeira vez começa com um exemplo (estadoExemplo).
   const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -130,8 +134,24 @@
   // ---------------------------------------------------------------------
   // Arquivos → linhas
   // ---------------------------------------------------------------------
-  function lerPlanilha(buf) {
-    if (typeof XLSX === 'undefined') throw new Error('a biblioteca de planilhas não carregou (sem internet?)');
+  function carregarXlsx() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    return carregarXlsx.p || (carregarXlsx.p = new Promise((ok, erro) => {
+      const s = document.createElement('script');
+      s.src = XLSX_URL;
+      s.integrity = XLSX_SRI;
+      s.crossOrigin = 'anonymous';
+      s.onload = () => (window.XLSX ? ok(window.XLSX) : erro(new Error('a biblioteca de planilhas não carregou')));
+      s.onerror = () => {                      // deixa tentar de novo quando a internet voltar
+        carregarXlsx.p = null; s.remove();
+        erro(new Error('não consegui baixar a biblioteca de planilhas (sem internet?)'));
+      };
+      document.head.appendChild(s);
+    }));
+  }
+
+  async function lerPlanilha(buf) {
+    const XLSX = await carregarXlsx();
     const wb = XLSX.read(buf, { type: 'array' });
     const aba = (...alvos) => wb.SheetNames.find((n) => alvos.includes(semAcento(n)));
     const linhas = (n) => {
@@ -261,14 +281,16 @@
   async function carregarDoProjeto() {
     const r = await fetch(PLANILHA_PROJETO, { cache: 'no-store' });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const { dados, colunas } = lerPlanilha(await r.arrayBuffer());
+    const { dados, colunas } = await lerPlanilha(await r.arrayBuffer());
     B.prepararLinhas(dados, LEGADO);
     dados.depara = juntarDepara(dados.depara, window.TH_DEPARA_PADRAO || []);
     return novoEstado(PLANILHA_PROJETO, dados, colunas);
   }
 
-  function baixarPlanilha() {
-    if (typeof XLSX === 'undefined') { toast('A biblioteca de planilhas não carregou (sem internet?).'); return; }
+  async function baixarPlanilha() {
+    if (!window.XLSX) toast('Preparando a planilha…', 8000);
+    let XLSX;
+    try { XLSX = await carregarXlsx(); } catch (e) { toast(e.message.replace(/^./, (c) => c.toUpperCase()) + '.', 5000); return; }
     const wb = XLSX.utils.book_new();
     const sem = (rows, cols) => rows.map((r) => Object.fromEntries(cols.map((c) => [c, vazio(r[c]) ? null : r[c]])));
     const aba = (rows, cols, nome, larguras) => {
@@ -699,7 +721,7 @@
       const buf = await f.arrayBuffer();
       const lido = pdf
         ? await lerPdf(buf, (n, t) => { $('#imp-lendo').textContent = `Lendo o PDF… página ${n} de ${t}`; })
-        : lerPlanilha(buf);
+        : await lerPlanilha(buf);
       Object.assign(UI.importacao, lido);
       const semData = (r) => vazio(r.data) && !vazio(r.semana);
       UI.importacao.precisaInicio = lido.dados.cardio.some(semData) || lido.dados.musculacao.some(semData);

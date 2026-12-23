@@ -406,6 +406,7 @@ html { accent-color: var(--marca); caret-color: var(--marca); scrollbar-color: v
 .nuvem-entrar { display: flex; align-items: flex-end; gap: 8px; padding-top: 14px; margin-top: 14px; border-top: 1px solid var(--linha); }
 .nuvem-entrar .campo { flex: 1; }
 .nuvem-entrar input { font-variant-numeric: tabular-nums; letter-spacing: .03em; }
+.nuvem-antes { border-top: 0; border-bottom: 1px solid var(--linha); margin-bottom: 4px; }
 #nuvem-cod { font-variant-numeric: tabular-nums; letter-spacing: .03em; overflow-wrap: anywhere; }
 
 /* ------------------------------------------------------------------ aviso flutuante */

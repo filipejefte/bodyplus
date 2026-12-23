@@ -128,6 +128,10 @@ dados do navegador apaga, e o celular tem outro plano. Com ela:
   quando a conexão volta.
 - **Dois aparelhos mudaram ao mesmo tempo**: o Body+ pergunta qual versão
   manter. Nada é sobrescrito calado.
+- **Voltar atrás**: quando o plano da nuvem substitui o do aparelho (ao abrir
+  um código num aparelho que já tinha treinos, ou ao escolher "Usar a da
+  nuvem"), o anterior fica guardado por 7 dias. A janela **Salvar na nuvem**
+  mostra **Voltar para ele**.
 - **Desligar neste aparelho** para de sincronizar só ali; **Apagar da nuvem**
   tira o plano do Worker (os aparelhos continuam com a cópia deles).
 

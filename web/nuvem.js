@@ -78,6 +78,12 @@
   const $ = (s) => document.querySelector(s);
   const CHAVE_LS = 'bodyplus:nuvem';           // {codigo, versao, pendente, em} — só neste aparelho
   const ESPERA_MS = 3000;                      // junta várias edições seguidas numa gravação
+  // O plano que a nuvem tirou deste aparelho (ao abrir um código ou escolher "usar a da nuvem"), para voltar atrás.
+  // ponytail: só a última troca, por 7 dias; histórico de versões se um dia precisar ir mais longe.
+  const CHAVE_ANTES = 'bodyplus:nuvem-antes';  // {estado, conf, em}
+  const VALE_ANTES_MS = 7 * 864e5;
+  let antesTxt = null;                         // cópia na memória caso o navegador não tenha espaço para guardar
+  const GUARDADO = ' O plano anterior ficou guardado em ⋯ → Salvar na nuvem.';
   let conf = ler();
   let cred = null;                             // {id, chave}, derivados do código uma vez
   let timer = null, ocupado = false, aplicando = false, conflito = false, conferindo = false;
@@ -87,6 +93,38 @@
   function guardar() {
     try { if (conf) localStorage.setItem(CHAVE_LS, JSON.stringify(conf)); else localStorage.removeItem(CHAVE_LS); } catch (e) { /* ok */ }
     render();
+  }
+  function lerAntes() {
+    try {
+      const a = JSON.parse(antesTxt || localStorage.getItem(CHAVE_ANTES) || 'null');
+      return a && Date.now() - Date.parse(a.em) < VALE_ANTES_MS ? a : null;
+    } catch (e) { return null; }
+  }
+  /** Antes de trocar o plano deste aparelho pelo da nuvem: guarda o daqui. Devolve se havia o que guardar. */
+  function guardarAntes(confAntes) {
+    if (!A.temTreinos()) return false;
+    antesTxt = JSON.stringify({ estado: A.estado(), conf: confAntes && { ...confAntes }, em: new Date().toISOString() });
+    try { localStorage.setItem(CHAVE_ANTES, antesTxt); } catch (e) { /* sem espaço: fica só na memória */ }
+    return true;
+  }
+  function voltarAntes() {
+    const a = lerAntes();
+    if (!a) return;
+    const mesmaNuvem = a.conf && conf && a.conf.codigo === conf.codigo;   // trocou no conflito: continua nesta nuvem
+    const aviso = mesmaNuvem ? 'Ele volta para a nuvem e substitui o de lá nos outros aparelhos.'
+      : a.conf ? 'Este aparelho volta para a nuvem em que estava antes.'
+      : 'Este aparelho sai da nuvem; o plano de lá continua para os outros aparelhos.';
+    if (!confirm(`Voltar ao plano que estava neste aparelho antes de ${hora(a.em)}? ${aviso} O que mudou aqui depois disso se perde.`)) return;
+    clearTimeout(timer);
+    if (!mesmaNuvem) { conf = a.conf; cred = null; }
+    if (conf) conf.pendente = true;
+    situacao = conf ? 'pendente' : 'desligada';
+    antesTxt = null;
+    try { localStorage.removeItem(CHAVE_ANTES); } catch (e) { /* ok */ }
+    A.substituir(a.estado);                    // salva no navegador; com a nuvem ligada, sobe sozinho
+    guardar();
+    if (conf) agendar(500);
+    A.toast('Pronto: voltou o plano que estava neste aparelho.', 4000);
   }
   const credenciais = async () => cred || (cred = await derivar(conf.codigo));
   const linkDe = (codigo) => `${location.origin}${location.pathname}#nuvem=${formatar(codigo)}`;
@@ -189,7 +227,12 @@
       conf.versao = versaoNuvem; conf.pendente = true; guardar(); return enviar();
     }
     if (escolha === 'nuvem') {
-      try { aplicarRemoto(remoto || (await baixar())); A.toast('Pronto: este aparelho agora tem a versão da nuvem.'); }
+      try {
+        const r = remoto || (await baixar());
+        const guardou = guardarAntes(conf);
+        aplicarRemoto(r);
+        A.toast('Pronto: este aparelho agora tem a versão da nuvem.' + (guardou ? GUARDADO : ''), guardou ? 7000 : 2600);
+      }
       catch (e) { situacao = 'erro'; detalhe = e.message; render(); }
       return;
     }
@@ -214,9 +257,10 @@
     try {
       const r = await baixar();
       if (!r) throw new Error('nenhum plano salvo com esse código');
-      if (A.temTreinos() && !confirm('Abrir o plano da nuvem troca os treinos deste aparelho pelos de lá. Continuar?')) throw new Error('');
+      if (A.temTreinos() && !confirm('Abrir o plano da nuvem troca os treinos deste aparelho pelos de lá (o daqui fica guardado para voltar). Continuar?')) throw new Error('');
+      const guardou = guardarAntes(antes);
       aplicarRemoto(r);
-      A.toast('Pronto: este aparelho usa o plano da nuvem e salva nela sozinho.', 4000);
+      A.toast('Pronto: este aparelho usa o plano da nuvem e salva nela sozinho.' + (guardou ? GUARDADO : ''), guardou ? 7000 : 4000);
       return true;
     } catch (e) {
       conf = antes; cred = null; guardar();
@@ -255,6 +299,9 @@
       st.className = 'nuvem-status' + (situacao === 'erro' || situacao === 'conflito' ? ' nuvem-aviso' : '');
       st.title = situacao === 'erro' ? detalhe + ' — tento de novo sozinho' : conf.em ? 'Última gravação: ' + hora(conf.em) : '';
     }
+    const antes = lerAntes();
+    $('#nuvem-antes').hidden = !antes;
+    if (antes) $('#nuvem-antes-txt').textContent = `O plano que estava neste aparelho antes de ${hora(antes.em)} ficou guardado.`;
     $('#nuvem-desligada').hidden = !!conf;
     $('#nuvem-ligada').hidden = !conf;
     if (conf) {
@@ -290,6 +337,7 @@
   $('#nuvem-copiar-cod').addEventListener('click', () => A.copiarTexto(formatar(conf.codigo), 'Código copiado.'));
   $('#nuvem-desligar').addEventListener('click', desligar);
   $('#nuvem-apagar').addEventListener('click', apagar);
+  $('#nuvem-voltar').addEventListener('click', voltarAntes);
 
   // link "…#nuvem=CODIGO" vindo de outro aparelho: abre o plano e tira o código da barra de endereço
   const doLink = location.hash.match(/nuvem=([0-9A-Za-z-]+)/);
