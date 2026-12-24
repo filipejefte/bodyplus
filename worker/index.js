@@ -17,8 +17,11 @@
  *   GET    → {dados, versao, em}           (404 se não existe)
  *   PUT    {base, dados} → {versao, em}     (409 se outro aparelho salvou antes)
  *   DELETE → {ok}
+ *
+ * Pesagem automática (/peso/<token>): recebe o peso de um atalho do iPhone. Veja worker/peso.js.
  */
 import { paraGemini } from './gemini.js';
+import { peso } from './peso.js';
 
 const MAX_CORPO = 150000;   // caracteres do pedido (o contexto de treinos cabe com folga)
 const MAX_PLANO = 1500000;  // caracteres do plano cifrado (um plano grande comprimido fica em ~50 kB)
@@ -39,8 +42,12 @@ export default {
       if (!cors) return new Response(null, { status: 403 });
       return new Response(null, { status: 204, headers: { ...cors, 'Access-Control-Allow-Methods': 'GET, PUT, POST, DELETE', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Max-Age': '86400' } });
     }
+    const caminho = new URL(req.url).pathname;
+    const caixa = caminho.match(/^\/peso\/([^/]*)$/);
+    // o atalho do iPhone não é uma página: chega sem Origin. Outro site no navegador manda Origin e continua barrado.
+    if (caixa && (cors || (!origem && req.method === 'POST'))) return peso(req, env, caixa[1], responder);
     if (!cors) return responder(403, { erro: 'endereço não permitido' });
-    const rota = new URL(req.url).pathname.match(/^\/plano\/([^/]*)$/);
+    const rota = caminho.match(/^\/plano\/([^/]*)$/);
     if (rota) return plano(req, env, rota[1], responder);
     if (req.method !== 'POST') return responder(405, { erro: 'use POST' });
     if (!env.GEMINI_API_KEY) return responder(500, { erro: 'a chave do Gemini não foi configurada no Worker' });

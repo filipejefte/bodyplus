@@ -119,11 +119,12 @@
       const r = mapa.get(id);
       if (r && !r.apagado) await aplicar([{ id, tipo: r.tipo, apagado: true, alterado: carimbo(r) }], 'aqui');
     },
-    /** Junta os registros vindos da nuvem. */
+    /** Junta os registros vindos de fora (nuvem ou atalho); devolve os que trouxeram novidade. */
     async receber(lista) {
       await pronto;
       const entrou = (lista || []).filter((r) => valido(r) && vence(r, mapa.get(r.id)));
       if (entrou.length) await aplicar(entrou, 'fora');
+      return entrou;
     },
     /** Este aparelho tem algo que a lista (da nuvem) não tem? */
     temNovidade(lista) {

@@ -185,7 +185,7 @@ notas      [{id, data, texto}]
 
 | Caminho | Como | A favor | Contra |
 |---|---|---|---|
-| **A. Atalho do iPhone** | A balança grava no app Saúde; um atalho lê o peso e envia ao Worker | Serve para qualquer balança que grave no Saúde; funciona só com o celular | O app Saúde pode não abrir com o iPhone bloqueado, então o gatilho precisa de teste [a testar]. O peso espera no Worker **sem cifra** até a página buscar |
+| **A. Atalho do iPhone** | A balança grava no app Saúde; um atalho lê o peso e envia ao Worker | Serve para qualquer balança que grave no Saúde; funciona só com o celular | O app Saúde pode não abrir com o iPhone bloqueado, então o gatilho precisa de teste [a testar]. O peso passa aberto pelo Worker ao chegar e ao ser lido; guardado, fica cifrado |
 | **B. Garmin, pela extensão** | A extensão lê o peso na sessão aberta, no serviço `/weight-service/` | Reaproveita o que já existe; traz histórico | Só no computador [a testar]. O Garmin não lê peso do Saúde; recebe do MFP [relato] |
 | **C. Direto do fabricante** | Conta da balança ligada ao Worker | Mais automático | Depende da marca; guarda credencial no Worker |
 | **D. Manual** | Digitar | Sempre funciona | Não é automático |
@@ -195,9 +195,10 @@ Recomendação: **A**, com **D** sempre disponível e **B** para conferir e traz
 **Cuidado ao cancelar o MFP:** se for ele que leva o peso ao Garmin, o Garmin para de receber peso.
 Antes de desligar, o Body+ precisa gravar o peso no Garmin ou a pessoa precisa de outro caminho.
 
-Caixa de entrada no Worker: rota nova com um token aleatório só para isso, antes da checagem de
-`Origin` (um atalho não manda `Origin`). Guarda apenas data e valor, expira sozinha e é apagada quando
-a página lê.
+Caixa de entrada no Worker (`worker/peso.js`): rota `/peso/<token>`, com o token tirado do código da
+nuvem. Sem `Origin` (o caso do atalho) só dá para mandar, não para ler nem apagar. Guarda data, valor e
+hora de chegada, cifrados com uma chave tirada do token, e se apaga 30 dias depois do último peso novo. A
+leitura não apaga: assim todos os aparelhos recebem. O que foi feito à mão num dia vale mais que o envio.
 
 ## 7. Migração do MFP
 
@@ -214,7 +215,8 @@ migrado chega marcado como **não conferido**, com sugestão da TACO quando houv
    por enquanto, um bloco só para todos os registros; dividir por mês quando o diário fizer ele crescer.
 2. **Peso** (feito em 23/12/2026): tela, tendência, entrada manual, importação das pesagens por CSV.
    Medidas corporais ficaram para depois.
-3. **Pesagem automática**: atalho do iPhone e caixa de entrada no Worker.
+3. **Pesagem automática** (construída em 24/12/2026): atalho do iPhone e caixa de entrada no Worker.
+   Testada com envios simulados; falta conferir num iPhone.
 4. **Diário**: TACO, meus alimentos, recentes, refeições salvas, copiar, adição rápida, metas.
 5. **Migração** do diário, dos alimentos e das refeições do MFP.
 6. **Código de barras** e criação pelo rótulo. A partir daqui dá para largar o MFP.

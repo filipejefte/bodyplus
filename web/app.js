@@ -118,8 +118,16 @@
     return `${comDia ? B.NOME_DIA[B.diaDaSemana(iso)] + ' ' : ''}${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
   }
 
+  /** Uma janela aberta cobre o resto da página: o aviso mora dentro da última aberta, e sai dela quando ela fecha. */
+  function acomodarToast() {
+    const t = $('#toast'), casa = [...document.querySelectorAll('dialog[open]')].pop() || document.body;
+    if (t.parentNode !== casa) casa.append(t);
+  }
+  document.addEventListener('close', acomodarToast, true);
+
   function toast(msg, ms = 2600) {
     const t = $('#toast');
+    acomodarToast();
     t.textContent = msg;
     t.classList.add('on');
     clearTimeout(toast._t);

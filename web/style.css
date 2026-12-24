@@ -483,6 +483,8 @@ html { accent-color: var(--marca); caret-color: var(--marca); scrollbar-color: v
 .peso-cartao .nota { margin: 0 0 12px; }
 .peso-cartao .nota:empty, .peso-erro:empty { display: none; }
 .peso-cartao .nota:last-child { margin: 10px 0 0; }
+#peso-auto h3 { margin: 16px 0 8px; font-size: 1rem; }
+#peso-auto .passos ul { margin: 4px 0 0; padding-left: 18px; }
 .peso-erro { margin: 0 0 12px; color: var(--perigo); font-size: .88rem; }
 #peso-kg { font-size: 1.35rem; font-weight: 700; min-height: 48px; }
 
@@ -534,7 +536,7 @@ html { accent-color: var(--marca); caret-color: var(--marca); scrollbar-color: v
   /* no celular: registrar, depois a evolução, e a meta por último */
   .peso-lado { display: contents; }
   .peso-principal { grid-column: 1; grid-row: auto; order: 1; }
-  #peso-meta-form { order: 2; }
+  #peso-meta-form, #peso-auto-cartao { order: 2; }
   #peso-form { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
   #peso-form > :not(.campo) { grid-column: 1 / -1; }
   #peso-form input { min-height: 48px; }

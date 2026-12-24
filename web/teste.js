@@ -102,6 +102,17 @@ const R = require('./registros.js');
   assert(R.vence({ ...cel[0], alterado: R.carimbo(cel[0], 0) }, cel[0]), 'relógio atrasado não perde a edição');
 }
 
+// Peso do iPhone: entre dois envios vale o último; o que foi feito à mão no dia vale mais, em qualquer ordem
+{
+  const doIphone = (kg, em) => N.registroDoPeso({ data: '2026-12-24', kg, em });
+  const cedo = doIphone(72.4, '2026-12-24T10:00:00.000Z'), tarde = doIphone(72.1, '2026-12-24T22:00:00.000Z'), religou = doIphone(72.4, '2027-01-22T10:00:00.000Z');
+  assert(R.valido(cedo) && R.vence(tarde, cedo) && !R.vence(cedo, tarde));
+  assert(!R.vence(doIphone(72.4, '2026-12-24T10:00:00.000Z'), cedo), 'receber de novo não é novidade');
+  const manual = { id: cedo.id, tipo: 'peso', data: cedo.data, kg: 72, fonte: 'manual', alterado: '2026-12-23T10:00:00.000Z' };   // meia-noite do dia 24 no fuso +14
+  const apagado = { id: cedo.id, tipo: 'peso', apagado: true, alterado: '2026-12-24T03:00:00.000Z' };
+  for (const envio of [cedo, tarde, religou]) for (const mao of [manual, apagado]) assert(R.vence(mao, envio) && !R.vence(envio, mao));
+}
+
 // Peso: tendência, ritmo e leitura de arquivo
 const P = require('./peso.js');
 {

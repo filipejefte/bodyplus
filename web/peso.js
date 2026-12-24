@@ -96,7 +96,7 @@
   // ---------------------------------------------------------------------
   const A = raiz.BodyApp, R = raiz.BodyRegistros;
   const $ = (s) => document.querySelector(s);
-  const FONTES = { mfp: 'MyFitnessPal', arquivo: 'arquivo' };
+  const FONTES = { mfp: 'MyFitnessPal', arquivo: 'arquivo', saude: 'app Saúde' };
   const LINHAS = 10;                           // quantas pesagens aparecem antes do "mostrar todas"
   const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const UI = { dias: 90, todas: false, pontos: [], foco: null };
@@ -126,6 +126,7 @@
     renderNumeros(lista, pts);
     renderTabela(lista);
     renderForm();
+    renderAuto();
     UI.pontos = pts;
     $('#peso-vazio').hidden = lista.length > 0;
     $('#peso-dados').hidden = !lista.length;
@@ -314,6 +315,58 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }
 
+  // ------------------------------------------------------------------ pesagem automática (atalho do iPhone)
+  // Durante uma publicação a página pode juntar arquivos de versões diferentes: sem a janela ou sem a nuvem, o cartão
+  // continua escondido e o resto da tela funciona.
+  const ultimoDoIphone = (e) => e.ultimo || R.lista('peso').filter((p) => p.fonte === 'saude').sort((a, b) => (a.data < b.data ? 1 : -1))[0];
+  let autoVez = 0;
+  async function renderAuto() {
+    const vez = ++autoVez, N = raiz.BodyNuvem;
+    if (!$('#peso-auto') || !N || !N.pesagem) return;
+    const e = await N.pesagem();
+    if (vez !== autoVez) return;                // já veio outra atualização
+    const ult = ultimoDoIphone(e);
+    const aqui = ult && R.um('peso:' + ult.data);
+    $('#auto-resumo').textContent = $('#auto-estado').textContent =
+      e.parou ? (e.nuvem ? 'Parada: o código da nuvem mudou. Ligue de novo e troque o endereço no atalho.' : 'Parada: a nuvem está desligada neste aparelho.')
+      : !e.ligada ? 'O iPhone manda o peso da balança sozinho.'
+      : e.erro ? `Ligada, mas a última busca falhou: ${e.erro}. Tento de novo sozinho.`
+      : !ult ? 'Ligada. Nenhum peso recebido ainda.'
+      : `Ligada. Último peso do iPhone: ${num(ult.kg)} kg, ${quando(ult.data)}.` + (aqui && aqui.kg === ult.kg ? '' : ' Nesse dia vale a sua alteração aqui.');
+    $('#auto-sem-nuvem').hidden = e.nuvem;
+    $('#auto-desligada').hidden = !e.nuvem || e.ligada;
+    $('#auto-ligada').hidden = !e.ligada;
+    $('#auto-url').textContent = e.url || '';
+    $('#peso-auto-cartao').hidden = false;
+  }
+  async function mudarAuto(botao, acao, verbo, foco) {
+    botao.disabled = true;
+    try { await acao(); await renderAuto(); $(foco).focus(); }
+    catch (e) { A.toast(`Não consegui ${verbo}: ${e.message}.`, 5000); }
+    finally { botao.disabled = false; }
+  }
+  if ($('#peso-auto')) {
+    $('#auto-abrir').addEventListener('click', async () => { await renderAuto(); if (!$('#peso-auto').open) $('#peso-auto').showModal(); });
+    $('#auto-nuvem').addEventListener('click', () => { $('#peso-auto').close(); raiz.BodyNuvem.abrir(); });
+    $('#auto-ligar').addEventListener('click', (e) => mudarAuto(e.target, raiz.BodyNuvem.ligarPesagem, 'ligar', '#auto-copiar'));
+    $('#auto-desligar').addEventListener('click', (e) => {
+      if (confirm('Desligar a pesagem automática? As pesagens já recebidas ficam. Apague também a automação no app Atalhos do iPhone.')) mudarAuto(e.target, raiz.BodyNuvem.desligarPesagem, 'desligar', '#auto-ligar');
+    });
+    $('#auto-copiar').addEventListener('click', () => A.copiarTexto($('#auto-url').textContent, 'Endereço copiado.'));
+    $('#auto-verificar').addEventListener('click', async (ev) => {
+      const b = ev.target;
+      b.disabled = true;
+      try {
+        const antes = (await raiz.BodyNuvem.pesagem()).recebidos;
+        const erro = await raiz.BodyNuvem.buscarAgora();
+        if (erro) { A.toast(`Não consegui verificar: ${erro}.`, 5000); return; }
+        const e = await raiz.BodyNuvem.pesagem(), ultimo = ultimoDoIphone(e);
+        if (e.recebidos !== antes) return;      // o aviso de peso recebido já apareceu
+        A.toast(ultimo ? `Nada novo. O último peso que chegou foi ${num(ultimo.kg)} kg, ${quando(ultimo.data)}.` : 'Ainda não chegou nenhum peso. Rode o atalho no iPhone e veja a resposta dele.', 5000);
+      } finally { b.disabled = false; }
+    });
+  }
+
   // ------------------------------------------------------------------ eventos
   $('#peso-form').addEventListener('submit', registrar);
   $('#peso-kg').addEventListener('input', () => { $('#peso-erro').textContent = ''; $('#peso-kg').removeAttribute('aria-invalid'); });
@@ -360,6 +413,7 @@
   new ResizeObserver(() => { if (caixa.clientWidth !== larguraAntes) { larguraAntes = caixa.clientWidth; renderGrafico(); } }).observe(caixa);
 
   document.addEventListener('bodyplus:registros', render);
+  document.addEventListener('bodyplus:nuvem', renderAuto);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') render(); });
   R.pronto.then(() => {
     render();

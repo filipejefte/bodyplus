@@ -82,6 +82,26 @@ salve. Uma pesagem por dia; salvar de novo no mesmo dia troca o valor.
 As pesagens ficam no banco de dados do navegador (IndexedDB), separadas do
 plano de treinos: **Começar do zero** e **Substituir tudo** não mexem nelas.
 
+#### Pesagem automática (iPhone)
+
+Para qualquer balança que grave o peso no app **Saúde**. Com a nuvem ligada, abra
+**Peso → Pesagem automática → Configurar**, ligue e siga os passos da janela: uma
+automação do app Atalhos roda quando você sai do app da balança, lê a última
+pesagem e manda para o Body+, que a mostra na próxima vez que abrir.
+
+- O **endereço** da janela é só seu: quem tiver ele consegue mandar pesos e ler os
+  dos últimos 30 dias. Ele não abre os treinos nem o resto da nuvem.
+- O peso passa **aberto** pelo Worker quando chega (o atalho não cifra) e quando
+  a página busca. No KV ele fica cifrado, e tudo se apaga 30 dias depois do
+  último peso novo.
+- O que você digita ou apaga aqui vale mais do que o peso do iPhone naquele dia,
+  e o que já tinha importado também. Entre duas pesagens da balança no mesmo dia,
+  vale a última.
+- **Trocou o código da nuvem?** O endereço muda junto: ligue de novo e troque o
+  endereço no atalho. Ao desligar, apague também a automação no iPhone.
+- Precisa do Worker com a rota `/peso`: rode `npx wrangler deploy` na pasta
+  `worker/` **antes** de publicar a página.
+
 ### Instalar no celular
 
 O Body+ abre em tela cheia, com ícone, e funciona sem internet depois da
@@ -103,8 +123,8 @@ supino por flexão") e ele propõe as mudanças. Nada muda até você clicar em
   configurar nada. Para responder, os treinos desta semana em diante vão para o
   Gemini.
 - A chave fica num Cloudflare Worker do projeto (pasta `worker/`), nunca na
-  página. O Worker só atende o GitHub Pages e o `localhost:8000`, limita 6
-  perguntas por minuto por pessoa e não guarda nada.
+  página. O assistente só atende o GitHub Pages e o `localhost:8000`, limita 6
+  perguntas por minuto por pessoa e não guarda as conversas.
 - A cota gratuita do Gemini é dividida entre todos. Quando a do dia acaba, o
   Worker passa para o próximo modelo da lista (`MODELOS` no
   `worker/wrangler.toml`); quando todos acabam, o painel avisa e volta no dia
@@ -299,6 +319,7 @@ web/nuvem.js          nuvem: código → id + chave, plano e registros cifrados 
 manifest.webmanifest  nome e ícones do app instalado
 sw.js                 abre sem internet (a rede sempre vem primeiro)
 worker/index.js       Cloudflare Worker: chave do Gemini e planos cifrados (KV) — node worker/teste.mjs
+worker/peso.js        caixa de entrada da pesagem automática (atalho do iPhone)
 worker/gemini.js      regra de assunto e conversão do chat para o Gemini
 web/builder.js        linhas da planilha → JSON do Garmin (nomes, passos, datas do plano)
 web/pdf-plano.js      leitura do PDF do Time Híbrido (pdf.js, no navegador)

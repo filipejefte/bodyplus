@@ -70,7 +70,18 @@
     return descomprimir(new Uint8Array(claro));
   }
 
-  const API = { novoCodigo, normalizar, valido, formatar, derivar, cifrar, decifrar };
+  /**
+   * Peso que chegou do iPhone → registro. A data de alteração fica na véspera da pesagem, mais 1 ms por segundo até a
+   * chegada: entre dois envios vale o último, e o que a pessoa fez à mão naquele dia (digitar, importar, apagar) vale
+   * mais do que qualquer envio, em todos os aparelhos e sem depender do relógio deles.
+   */
+  function registroDoPeso({ data, kg, em }) {
+    const vespera = Date.parse(data + 'T00:00:00Z') - 864e5;
+    const alterado = new Date(vespera + Math.max(0, Math.floor((Date.parse(em) - vespera) / 1000))).toISOString();
+    return { id: 'peso:' + data, tipo: 'peso', data, kg, fonte: 'saude', alterado };
+  }
+
+  const API = { novoCodigo, normalizar, valido, formatar, derivar, cifrar, decifrar, registroDoPeso };
   if (typeof module !== 'undefined' && module.exports) { module.exports = API; return; }
   raiz.BodyNuvem = API;
 
@@ -87,15 +98,24 @@
   const VALE_ANTES_MS = 7 * 864e5;
   let antesTxt = null;                         // cópia na memória caso o navegador não tenha espaço para guardar
   const GUARDADO = ' O plano anterior ficou guardado em ⋯ → Salvar na nuvem.';
+  let enviando = null, entrando = false;       // a conf cujo plano está subindo agora; abrindo um código
   let conf = ler();
-  let cred = null;                             // {id, chave}, derivados do código uma vez
+  let cred = null;                             // {codigo, id, chave}, derivados do código uma vez
   let timer = null, ocupado = false, aplicando = false, conflito = false, conferindo = false;
   let situacao = conf ? (conf.pendente ? 'pendente' : 'salvo') : 'desligada', detalhe = '';
 
-  function ler() { try { return JSON.parse(localStorage.getItem(CHAVE_LS) || 'null'); } catch (e) { return null; } }
+  function ler() {
+    try {
+      const c = JSON.parse(localStorage.getItem(CHAVE_LS) || 'null');
+      if (c && !Number.isInteger(c.versao)) c.versao = 0;
+      return c;
+    } catch (e) { return null; }
+  }
   function guardar() {
-    try { if (conf) localStorage.setItem(CHAVE_LS, JSON.stringify(conf)); else localStorage.removeItem(CHAVE_LS); } catch (e) { /* ok */ }
+    // enquanto o plano sobe, no disco ele continua pendente: se a página fechar no meio, a próxima abertura manda de novo
+    try { if (conf) localStorage.setItem(CHAVE_LS, JSON.stringify({ ...conf, pendente: conf.pendente || enviando === conf })); else localStorage.removeItem(CHAVE_LS); } catch (e) { /* ok */ }
     render();
+    document.dispatchEvent(new CustomEvent('bodyplus:nuvem'));
   }
   function lerAntes() {
     try {
@@ -129,15 +149,19 @@
     if (conf) { agendar(500); agendarRegistros(1500); }
     A.toast('Pronto: voltou o plano que estava neste aparelho.', 4000);
   }
-  const credenciais = async () => cred || (cred = await derivar(conf.codigo));
+  async function credenciais(codigo = conf.codigo) {
+    if (cred && cred.codigo === codigo) return cred;
+    const nova = { codigo, ...(await derivar(codigo)) };
+    return (cred = nova);
+  }
   const linkDe = (codigo) => `${location.origin}${location.pathname}#nuvem=${formatar(codigo)}`;
   const hora = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
 
-  async function pedir(metodo, corpo, keepalive, idDe) {
+  async function pedir(metodo, corpo, keepalive, idDe, rota = 'plano') {
     const id = idDe || (await credenciais()).id;
     let r;
     try {
-      r = await fetch(`${A.WORKER}/plano/${id}`, {
+      r = await fetch(`${A.WORKER}/${rota}/${id}`, {
         method: metodo, keepalive: !!keepalive,
         headers: corpo ? { 'Content-Type': 'application/json' } : undefined,
         body: corpo ? JSON.stringify(corpo) : undefined,
@@ -147,11 +171,11 @@
   }
 
   /** O plano da nuvem: {estado, versao, em}, ou null se não há nada com esse código. */
-  async function baixar() {
-    const r = await pedir('GET');
+  async function baixar(codigo = conf.codigo) {
+    const { id, chave } = await credenciais(codigo);
+    const r = await pedir('GET', null, false, id);
     if (r.status === 404) return null;
     if (r.status !== 200) throw new Error(r.j.erro || 'a nuvem respondeu ' + r.status);
-    const { chave } = await credenciais();
     let estado;
     try { estado = JSON.parse(await decifrar(chave, r.j.dados)); } catch (e) { throw new Error('não consegui abrir o plano da nuvem com esse código'); }
     return { estado, versao: r.j.versao, em: r.j.em };
@@ -169,24 +193,29 @@
 
   async function enviar(keepalive) {
     if (!conf || !conf.pendente || ocupado || conflito) return;
-    ocupado = true; situacao = 'salvando'; render();
+    const minha = conf;                        // desligou ou trocou de código no meio: a resposta não vale mais
+    ocupado = true; enviando = minha; situacao = 'salvando'; render();
     conf.pendente = false;                     // se mudar durante o envio, volta a true e sai outra gravação
     let deuCerto = false;
     try {
-      const { chave } = await credenciais();
+      const { id, chave } = await credenciais();
       const dados = await cifrar(chave, JSON.stringify(A.estado()));
-      const r = await pedir('PUT', { base: conf.versao, dados }, keepalive && dados.length < 60000);
+      if (conf !== minha) return;
+      const r = await pedir('PUT', { base: conf.versao, dados }, keepalive && dados.length < 60000, id);
+      if (conf !== minha) return;
       if (r.status === 409) { conf.pendente = true; guardar(); ocupado = false; return resolverConflito(r.j.versao); }
       if (r.status !== 200) throw new Error(r.j.erro || 'a nuvem respondeu ' + r.status);
+      if (!Number.isInteger(r.j.versao)) throw new Error('resposta incompleta da nuvem');
       Object.assign(conf, { versao: r.j.versao, em: r.j.em });
       situacao = 'salvo'; deuCerto = true;
     } catch (e) {
+      if (conf !== minha) return;
       conf.pendente = true; situacao = 'erro'; detalhe = e.message;
       agendar(30000);                          // tenta de novo sozinho
     } finally {
-      ocupado = false;
+      ocupado = false; enviando = null;
       guardar();
-      if (deuCerto && conf && conf.pendente) agendar(1000);
+      if (conf && conf.pendente && (deuCerto || conf !== minha)) agendar(1000);
     }
   }
 
@@ -194,13 +223,38 @@
   // Registros: baixa, junta e devolve o que faltava lá
   // ponytail: um bloco só com tudo; dividir por mês quando o diário de nutrição fizer ele crescer.
   // ---------------------------------------------------------------------
-  let regSituacao = 'salvo', regDetalhe = '', regTimer = null, regOcupado = false, regDeNovo = false;
+  let regSituacao = 'salvo', regDetalhe = '', regTimer = null, regOcupado = false, regDeNovo = false, regEmCurso = null;
   function agendarRegistros(ms) { clearTimeout(regTimer); regTimer = setTimeout(sincronizarRegistros, ms); }
 
-  async function sincronizarRegistros() {
+  // Pesagem automática: o atalho do iPhone deixa o peso numa caixa do Worker (worker/peso.js), num endereço
+  // tirado do mesmo código. Ligada ou não fica num registro por endereço: trocar de código não a deixa "ligada" à toa.
+  const tokenPeso = async (codigo) => (await derivar(codigo, 'caixa')).id;
+  const idAuto = (token) => 'auto:' + token.slice(0, 12);
+  let caixa = { codigo: '', ultimo: null, erro: '' };   // o que a última busca trouxe
+  let recebidos = 0, pesoTimer = null;                  // quantos pesos do iPhone entraram desde que a página abriu
+  const erroPeso = () => (conf && caixa.codigo === conf.codigo ? caixa.erro : '');
+  /** Nunca lança: um problema só aqui não pode segurar o envio das outras pesagens. */
+  async function buscarPesos(codigo) {
+    const token = await tokenPeso(codigo);
+    if (!(R.um(idAuto(token)) || {}).ligada) { caixa = { codigo, ultimo: null, erro: '' }; return; }
+    try {
+      const r = await pedir('GET', null, false, token, 'peso');
+      if (r.status !== 200) throw new Error(r.j.erro || 'a nuvem respondeu ' + r.status);
+      if (!conf || conf.codigo !== codigo) return;
+      caixa = { codigo, erro: '', ultimo: r.j.pesagens.reduce((a, p) => (!a || p.data > a.data ? p : a), null) };
+      const novos = await R.receber(r.j.pesagens.map(registroDoPeso));
+      recebidos += novos.length;
+      if (novos.length) A.toast(novos.length === 1 ? `Peso recebido do iPhone: ${novos[0].kg.toLocaleString('pt-BR', { minimumFractionDigits: 1 })} kg.` : `${novos.length} pesagens recebidas do iPhone.`, 4000);
+    } catch (e) { caixa = { codigo, ultimo: caixa.codigo === codigo ? caixa.ultimo : null, erro: e.message }; }
+  }
+
+  function sincronizarRegistros() {
     clearTimeout(regTimer);
-    if (!conf) return;
-    if (regOcupado) { regDeNovo = true; return; }
+    if (!conf) return Promise.resolve();
+    if (regOcupado) { regDeNovo = true; return regEmCurso; }
+    return (regEmCurso = rodarRegistros());
+  }
+  async function rodarRegistros() {
     regOcupado = true; regDeNovo = false;
     const codigo = conf.codigo, mudou = () => !conf || conf.codigo !== codigo;   // desligou ou trocou de código no meio
     try {
@@ -212,7 +266,7 @@
         if (r.status === 404 && conf.registros) {   // já existiu: outro aparelho pode ter apagado a nuvem; confere antes de recriar
           const plano = await pedir('GET');
           if (mudou()) return;
-          if (plano.status === 404) { setTimeout(conferir); return; }
+          if (plano.status === 404) { regSituacao = 'salvo'; setTimeout(conferir); return; }
           if (plano.status !== 200) throw new Error(plano.j.erro || 'a nuvem respondeu ' + plano.status);
         }
         if (r.status !== 200 && r.status !== 404) throw new Error(r.j.erro || 'a nuvem respondeu ' + r.status);
@@ -224,6 +278,7 @@
           if (mudou()) return;
           await R.receber(la);
         }
+        await buscarPesos(codigo);
         if (R.temNovidade(la)) {
           regSituacao = 'salvando'; render();
           const dados = await cifrar(chave, JSON.stringify({ registros: R.tudo() }));
@@ -238,39 +293,55 @@
         break;
       }
       regSituacao = 'salvo';
+      clearTimeout(pesoTimer);
+      if (erroPeso()) pesoTimer = setTimeout(sincronizarRegistros, 60000);   // temporizador próprio: não atrasa outro envio
     } catch (e) {
       regSituacao = 'erro'; regDetalhe = e.message;
       agendarRegistros(30000);
     } finally {
       regOcupado = false; render();
+      document.dispatchEvent(new CustomEvent('bodyplus:nuvem'));
       if (regDeNovo) agendarRegistros(300);
     }
   }
 
   /** Abriu a página ou voltou para a aba: a nuvem tem versão mais nova? */
+  let confTimer = null;
   async function conferir() {
-    if (!conf || ocupado || conflito || conferindo) return;   // uma conferência por vez (voltar para a aba dispara várias)
+    clearTimeout(confTimer);
+    if (!conf || conflito || conferindo) return;   // uma conferência por vez (voltar para a aba dispara várias)
+    if (ocupado) { confTimer = setTimeout(conferir, 5000); return; }
     conferindo = true;
+    const minha = conf;
     try {
       const r = await baixar();
+      if (conf !== minha) return;              // desligou ou trocou de código no meio
+      if (r) sincronizarRegistros();           // só depois de ver que a nuvem existe: não recria a que foi apagada
+      if (ocupado || conflito) { confTimer = setTimeout(conferir, 5000); return; }   // um envio começou no meio: trocar o plano agora perderia a edição
+      if (!r && !conf.versao) { conf.pendente = true; agendar(500); return; }        // acabou de ativar: ainda não subiu
       if (!r) {                                // apagado em outro aparelho
         conf = null; cred = null; situacao = 'desligada'; guardar();
         A.toast('O plano foi apagado da nuvem em outro aparelho. Este aparelho continua com os treinos dele.', 6000);
         return;
       }
-      sincronizarRegistros();                  // só depois de ver que a nuvem existe: não recria a que foi apagada
       if (r.versao > conf.versao) {
         if (conf.pendente) return resolverConflito(r.versao, r);
         aplicarRemoto(r);
         A.toast('Plano atualizado com o que foi salvo em outro aparelho.', 4000);
       } else if (conf.pendente) agendar(500);
       else { situacao = 'salvo'; render(); }
-    } catch (e) { situacao = 'erro'; detalhe = e.message; render(); }
+    } catch (e) {
+      if (conf !== minha) return;
+      situacao = 'erro'; detalhe = e.message; render();
+      confTimer = setTimeout(conferir, 30000);   // tenta de novo sozinho
+    }
     finally { conferindo = false; }
   }
 
   /** Os dois lados mudaram: a pessoa escolhe qual fica. */
   async function resolverConflito(versaoNuvem, remoto) {
+    if (conflito) return;                      // uma pergunta por vez
+    const minha = conf;
     conflito = true; situacao = 'conflito'; render();
     const dlg = $('#nuvem-conflito');
     dlg.returnValue = '';
@@ -284,17 +355,24 @@
       dlg.addEventListener('close', fechou);
     });
     conflito = false;
+    if (conf !== minha) { if (conf && conf.pendente) agendar(500); return; }   // trocou de código com a pergunta aberta
     if (escolha === 'aqui') {                  // grava por cima, baseado na versão da nuvem
       conf.versao = versaoNuvem; conf.pendente = true; guardar(); return enviar();
     }
     if (escolha === 'nuvem') {
       try {
         const r = remoto || (await baixar());
+        if (conf !== minha) return;
+        if (!r) return conferir();             // apagada enquanto isso
         const guardou = guardarAntes(conf);
         aplicarRemoto(r);
         A.toast('Pronto: este aparelho agora tem a versão da nuvem.' + (guardou ? GUARDADO : ''), guardou ? 7000 : 2600);
       }
-      catch (e) { situacao = 'erro'; detalhe = e.message; render(); }
+      catch (e) {
+        if (conf !== minha) return;
+        situacao = 'erro'; detalhe = e.message; render();
+        confTimer = setTimeout(conferir, 30000);
+      }
       return;
     }
     situacao = 'pendente'; render();           // fechou sem escolher: pergunta de novo na próxima mudança
@@ -314,22 +392,23 @@
 
   async function entrar(codigo) {
     if (!valido(codigo)) { A.toast('Código inválido: são 24 letras e números.', 4000); return false; }
-    const antes = conf;
-    conf = { codigo: normalizar(codigo), versao: 0, pendente: false }; cred = null;
+    if (entrando) return false;                // toque duplo: a segunda vez guardaria o plano já trocado
+    entrando = true;
+    const novo = normalizar(codigo);
     try {
-      const r = await baixar();
+      const r = await baixar(novo);            // até a pessoa confirmar, este aparelho continua na nuvem (ou fora dela) como estava
       if (!r) throw new Error('nenhum plano salvo com esse código');
       if (A.temTreinos() && !confirm('Abrir o plano da nuvem troca os treinos deste aparelho pelos de lá (o daqui fica guardado para voltar). Continuar?')) throw new Error('');
-      const guardou = guardarAntes(antes);
+      const guardou = guardarAntes(conf);
+      conf = { codigo: novo, versao: 0, pendente: false };
       aplicarRemoto(r);
       sincronizarRegistros();
       A.toast('Pronto: este aparelho usa o plano da nuvem e salva nela sozinho.' + (guardou ? GUARDADO : ''), guardou ? 7000 : 4000);
       return true;
     } catch (e) {
-      conf = antes; cred = null; guardar();
       if (e.message) A.toast(e.message.replace(/^./, (c) => c.toUpperCase()) + '.', 5000);
       return false;
-    }
+    } finally { entrando = false; }
   }
 
   function desligar() {
@@ -338,16 +417,22 @@
   }
 
   async function apagar() {
-    if (!confirm('Apagar da nuvem o plano e as pesagens? Os outros aparelhos param de sincronizar; este continua com o que tem.')) return;
+    const { ligada } = await API.pesagem();
+    if (!conf || !confirm('Apagar da nuvem o plano e as pesagens? Os outros aparelhos param de sincronizar; este continua com o que tem.'
+      + (ligada ? ' A pesagem automática para: apague também a automação no app Atalhos do iPhone.' : ''))) return;
     try {
-      const { id } = await derivar(conf.codigo, 'registros');
-      for (const bloco of [id, undefined]) {   // o plano por último: se falhar no meio, a nuvem continua ligada e dá para repetir
-        const r = await pedir('DELETE', null, false, bloco);
+      const minha = conf, { codigo } = conf;
+      const erro = ligada && await API.buscarAgora();   // traz o que o iPhone mandou e este aparelho ainda não viu
+      if (erro) throw new Error(erro);
+      clearTimeout(regTimer);
+      // o plano por último: se falhar no meio, a nuvem continua ligada e dá para repetir
+      for (const [bloco, rota] of [[await tokenPeso(codigo), 'peso'], [(await derivar(codigo, 'registros')).id], [(await derivar(codigo)).id]]) {
+        const r = await pedir('DELETE', null, false, bloco, rota);
         if (r.status !== 200) throw new Error(r.j.erro || 'a nuvem respondeu ' + r.status);
       }
-      clearTimeout(timer); conf = null; cred = null; situacao = 'desligada'; guardar();
+      if (conf === minha) { clearTimeout(timer); conf = null; cred = null; situacao = 'desligada'; guardar(); }
       A.toast('Plano e pesagens apagados da nuvem.');
-    } catch (e) { A.toast('Não consegui apagar: ' + e.message + '.', 5000); }
+    } catch (e) { A.toast('Não consegui apagar: ' + e.message + '.', 5000); agendarRegistros(1000); }
   }
 
   // ---------------------------------------------------------------------
@@ -387,12 +472,45 @@
     guardar();
     agendar(ESPERA_MS);
   });
+  /** Para a tela de peso (pesagem automática). */
+  Object.assign(API, {
+    abrir,
+    /** {nuvem, ligada, parou (estava ligada com a nuvem desligada ou outro código), url, ultimo: {data, kg}, recebidos, erro} */
+    async pesagem() {
+      await R.pronto;
+      const codigo = conf && conf.codigo, algum = R.lista('auto').some((a) => a.ligada);
+      if (!codigo) return { nuvem: false, ligada: false, parou: algum };
+      const token = await tokenPeso(codigo), auto = R.um(idAuto(token));
+      return { nuvem: true, ligada: !!(auto && auto.ligada), parou: !auto && algum, url: `${A.WORKER}/peso/${token}`, erro: erroPeso(), recebidos, ultimo: caixa.codigo === codigo ? caixa.ultimo : null };
+    },
+    /** Sincroniza de verdade agora (não aproveita uma busca que já estava no meio). Erro em texto, ou ''. */
+    async buscarAgora() {
+      while (regOcupado) await regEmCurso;
+      await sincronizarRegistros();
+      return !conf ? 'a nuvem está desligada' : regSituacao === 'erro' ? regDetalhe : erroPeso();
+    },
+    async ligarPesagem() {
+      if (!conf) throw new Error('a nuvem está desligada');
+      const token = await tokenPeso(conf.codigo), r = await pedir('GET', null, false, token, 'peso');   // o Worker já tem a caixa?
+      if (r.status !== 200) throw new Error(r.j.erro || 'a nuvem respondeu ' + r.status);
+      await R.salvar({ id: idAuto(token), tipo: 'auto', ligada: true });
+    },
+    async desligarPesagem() {
+      if (!conf) return;
+      const token = await tokenPeso(conf.codigo), erro = await API.buscarAgora();   // traz o que falta antes de esvaziar
+      const outras = R.lista('auto').filter((a) => a.ligada).map((a) => a.id);   // de códigos antigos: desligar vale para todos
+      await R.salvar(...[...new Set([idAuto(token), ...outras])].map((id) => ({ id, tipo: 'auto', ligada: false })));
+      if (!erro) await pedir('DELETE', null, false, token, 'peso').catch(() => {});   // se falhar, a caixa expira sozinha
+    },
+  });
+
   document.addEventListener('bodyplus:registros', (e) => {
     if (!conf || e.detail.origem !== 'aqui') return;
     if (regSituacao !== 'erro') regSituacao = 'pendente';
     render();
     agendarRegistros(800);
   });
+  window.addEventListener('online', conferir);
   document.addEventListener('visibilitychange', () => {
     if (!conf) return;
     if (document.visibilityState === 'hidden' && regSituacao === 'pendente') sincronizarRegistros();
@@ -400,7 +518,7 @@
     if (document.visibilityState === 'visible') conferir();
   });
 
-  const abrir = () => { $('.menu').open = false; render(); $('#nuvem').showModal(); };
+  function abrir() { $('.menu').open = false; render(); $('#nuvem').showModal(); }
   $('#btn-nuvem').addEventListener('click', abrir);
   $('#nuvem-status').addEventListener('click', abrir);
   $('#nuvem-ativar').addEventListener('click', async (e) => { e.target.disabled = true; await ativar(); e.target.disabled = false; });
@@ -418,7 +536,8 @@
   const doLink = location.hash.match(/nuvem=([0-9A-Za-z-]+)/);
   if (doLink) {
     history.replaceState(null, '', location.pathname + location.search);
-    entrar(doLink[1]);
+    entrar(doLink[1]).then((ok) => { if (!ok) conferir(); });
   } else conferir();
   render();
+  document.dispatchEvent(new CustomEvent('bodyplus:nuvem'));   // a tela de peso carrega antes e espera por isto
 })(typeof window !== 'undefined' ? window : globalThis);

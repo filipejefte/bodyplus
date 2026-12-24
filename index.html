@@ -149,6 +149,11 @@
       <form class="peso-cartao" id="peso-meta-form" novalidate>
         <label class="campo"><span>Meta de peso</span><span class="com-sufixo"><input id="peso-meta-campo" inputmode="decimal" autocomplete="off" placeholder="sem meta"><i>kg</i></span></label>
       </form>
+      <div class="peso-cartao" id="peso-auto-cartao" hidden>
+        <h3>Pesagem automática</h3>
+        <p class="nota" id="auto-resumo"></p>
+        <button class="btn btn-claro btn-cheio" type="button" id="auto-abrir" aria-haspopup="dialog">Configurar</button>
+      </div>
     </section>
 
     <section class="peso-principal" aria-label="Evolução do peso">
@@ -328,6 +333,37 @@
       </div>
       <p class="nota">Guarde o código: sem ele não há como recuperar nada. Quem tiver o link ou o código abre e muda os seus treinos e pesagens — mande só para você mesmo.</p>
       <div class="dialogo-rodape"><button class="btn btn-claro btn-perigo" id="nuvem-apagar">Apagar da nuvem</button><button class="btn btn-claro" id="nuvem-desligar">Desligar neste aparelho</button></div>
+    </div>
+  </dialog>
+
+  <dialog class="dialogo" id="peso-auto" aria-labelledby="auto-titulo">
+    <form method="dialog" class="dialogo-fechar"><button class="btn-x" aria-label="Fechar"><svg class="ic" aria-hidden="true"><use href="#i-fechar"/></svg></button></form>
+    <h2 id="auto-titulo">Pesagem automática</h2>
+    <div id="auto-sem-nuvem">
+      <p>O peso chega pela nuvem do Body+, então ela precisa estar ligada neste aparelho.</p>
+      <div class="dialogo-rodape"><button class="btn btn-primario" type="button" id="auto-nuvem">Abrir a nuvem</button></div>
+    </div>
+    <div id="auto-desligada">
+      <p>Serve para qualquer balança que grave o peso no app Saúde. Um atalho do iPhone lê a última pesagem e manda para o Body+, que a mostra na próxima vez que você abrir.</p>
+      <p class="nota">Diferente do resto da nuvem, o servidor do Body+ vê o peso quando ele chega e quando a página o busca. Guardado, ele fica cifrado, e tudo se apaga sozinho 30 dias depois do último peso novo.</p>
+      <div class="dialogo-rodape"><button class="btn btn-primario" type="button" id="auto-ligar">Ligar</button></div>
+    </div>
+    <div id="auto-ligada">
+      <p id="auto-estado"></p>
+      <div class="pix-linha">
+        <div><span class="pix-rotulo">Endereço para o atalho (só seu: não compartilhe)</span><span class="pix-cc" id="auto-url"></span></div>
+        <button class="btn btn-claro" type="button" id="auto-copiar">Copiar</button>
+      </div>
+      <h3>No iPhone, uma vez</h3>
+      <ol class="passos">
+        <li>No app <b>Atalhos</b>, aba <b>Automação</b>, crie uma com o acionador <b>App</b>: escolha o app da sua balança, marque só <b>Está Fechado</b> e deixe rodar sem perguntar.</li>
+        <li>Adicione a ação que busca <b>amostras de saúde</b>. Tipo <b>Peso</b>, ordenado pela <b>data de início</b>, mais recentes primeiro, limite de <b>1</b>.</li>
+        <li>Adicione <b>Obter Conteúdo do URL</b> e cole o endereço acima. Em <b>Mostrar Mais</b>, use o método <b>POST</b> e o corpo <b>JSON</b>, com dois campos de texto:
+          <ul><li><code>peso</code>: a amostra de saúde, no detalhe <b>Valor</b></li><li><code>data</code>: a mesma amostra, no detalhe <b>Data de Início</b></li></ul></li>
+        <li>Rode uma vez e permita o acesso ao peso e ao endereço. A resposta certa começa com <code>"ok":true</code>; se der erro, ela diz o que faltou.</li>
+      </ol>
+      <p class="nota">Daí em diante, basta abrir o app da balança depois de se pesar e sair dele.</p>
+      <div class="dialogo-rodape"><button class="btn btn-claro btn-perigo" type="button" id="auto-desligar">Desligar</button><button class="btn btn-primario" type="button" id="auto-verificar">Verificar agora</button></div>
     </div>
   </dialog>
 

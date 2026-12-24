@@ -122,3 +122,46 @@ assert.strictEqual((await nuvem('GET')).status, 404);
 assert.strictEqual(chamadas.length, 0, 'a nuvem nunca chama o Gemini');
 r = await rodar(new Request(`https://x.workers.dev/plano/${ID}`, { method: 'GET', headers: { Origin: 'http://localhost:8000' } }), ENV);
 assert.strictEqual(r.status, 500);                                                     // sem KV configurado
+
+// pesagem automática: o atalho manda sem Origin, a página lê, e o KV só vê um bloco cifrado
+const { lerKg, lerData } = await import('./peso.js');
+assert.deepStrictEqual([72.4000015, '72,4', '72.44 kg', '160 lb', '7', '', null].map(lerKg), [72.4, 72.4, 72.4, null, null, null, null]);
+assert.deepStrictEqual(['2026-12-24T23:50:00-03:00', '24/12/2026 07:10', '4 de dez. de 2026 às 07:10', '4 de março de 2026', '4 de\u00a0dez.\u00a0de 2026\u202f07:10', '2026-02-30', '5 de xyz de 2026', 'hoje', undefined].map(lerData),
+  ['2026-12-24', '2026-12-24', '2026-12-04', '2026-03-04', '2026-12-04', null, null, null, null]);
+const TOKEN = 'b'.repeat(64);
+const caixa = (metodo, corpo, origem = 'http://localhost:8000', token = TOKEN) =>
+  rodar(new Request(`https://x.workers.dev/peso/${token}`, { method: metodo, headers: origem ? { Origin: origem } : {}, body: corpo && (typeof corpo === 'string' ? corpo : JSON.stringify(corpo)) }), NUVEM);
+const diaAtras = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+kv.clear();
+assert.deepStrictEqual((await caixa('GET')).j, { pesagens: [] });
+r = await caixa('POST', { peso: '72,4', data: diaAtras(1) }, null);
+assert.deepStrictEqual([r.status, r.j], [200, { ok: true, data: diaAtras(1), kg: 72.4 }]);
+const primeira = (await caixa('GET')).j.pesagens;
+await caixa('POST', { peso: 72.4, data: diaAtras(1) }, null);
+assert.deepStrictEqual((await caixa('GET')).j.pesagens, primeira, 'repetir o mesmo peso não muda a hora');
+await caixa('POST', { peso: 71.9, data: diaAtras(0) }, null);
+await caixa('POST', { peso: 72.1, data: diaAtras(1) }, null);
+assert.deepStrictEqual((await caixa('GET')).j.pesagens.map((p) => [p.data, p.kg]), [[diaAtras(0), 71.9], [diaAtras(1), 72.1]], 'um peso por dia, o último');
+const [[idCaixa, guardado]] = [...kv];
+assert(!idCaixa.includes(TOKEN), 'o endereço não fica guardado');
+assert(!Buffer.from(guardado.v, 'base64').toString('latin1').includes('pesagens') && !Buffer.from(guardado.v, 'base64').toString('latin1').includes('"kg"'), 'cifrado no KV');
+for (const [corpo, erro] of [[{ peso: 'x', data: diaAtras(0) }, /peso/], [{ peso: 72 }, /data/], [{ peso: 72, data: diaAtras(-3) }, /futuro/], [{ peso: 72, data: diaAtras(40) }, /30 dias/], ['lixo', /JSON/], ['x'.repeat(3000), /JSON/]]) {
+  r = await caixa('POST', corpo, null);
+  assert.strictEqual(r.status, 400); assert.match(r.j.erro, erro);
+}
+assert.strictEqual((await caixa('GET', null, null)).status, 403, 'sem Origin só dá para mandar, não para ler');
+assert.strictEqual((await caixa('DELETE', null, null)).status, 403);
+assert.strictEqual((await caixa('POST', { peso: 72, data: diaAtras(0) }, 'https://outro-site.com')).status, 403);
+assert.strictEqual((await caixa('POST', { peso: 72, data: diaAtras(0) }, null, 'curto')).status, 400);
+assert.deepStrictEqual((await caixa('GET', null, undefined, 'c'.repeat(64))).j, { pesagens: [] }, 'outro endereço, outra caixa');
+{ // com o tempo, a pesagem velha deixa de sair mesmo sem envio novo; bloco estragado não trava os envios
+  const agora = Date.now;
+  Date.now = () => agora() + 31.5 * 864e5;
+  try { assert.deepStrictEqual((await caixa('GET')).j, { pesagens: [] }); } finally { Date.now = agora; }
+  kv.set(idCaixa, { v: 'QUJD', m: {} });
+  assert.deepStrictEqual((await caixa('GET')).j, { pesagens: [] });
+  assert.strictEqual((await caixa('POST', { peso: 72, data: diaAtras(0) }, null)).status, 200);
+  assert.strictEqual((await caixa('GET')).j.pesagens.length, 1);
+}
+assert.strictEqual((await caixa('DELETE')).status, 200);
+assert.strictEqual(kv.size, 0);
