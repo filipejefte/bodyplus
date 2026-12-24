@@ -1,0 +1,18 @@
+{
+  "name": "Body+",
+  "short_name": "Body+",
+  "description": "Seus treinos no Garmin Connect e o seu peso, num lugar só.",
+  "lang": "pt-BR",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F2F1F6",
+  "theme_color": "#F2F1F6",
+  "icons": [
+    { "src": "assets/icone-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/icone-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "assets/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [{ "name": "Registrar peso", "url": "./#peso" }]
+}

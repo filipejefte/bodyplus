@@ -136,8 +136,8 @@ html { accent-color: var(--marca); caret-color: var(--marca); scrollbar-color: v
   padding: 12px clamp(16px, 3vw, 32px) 0;
 }
 .segmentado { display: inline-flex; background: var(--cartao); border: 1px solid var(--linha); border-radius: 8px; padding: 3px; flex-wrap: wrap; }
-.segmentado button { border: 0; background: none; padding: 6px 14px; border-radius: 6px; font-weight: 600; color: var(--tinta-2); }
-.segmentado button.ativo { background: var(--tinta); color: #fff; }
+.segmentado button, .segmentado a { border: 0; background: none; padding: 6px 14px; border-radius: 6px; font-weight: 600; color: var(--tinta-2); text-decoration: none; }
+.segmentado .ativo { background: var(--tinta); color: #fff; }
 .segmentado-vista button { display: inline-flex; align-items: center; gap: 7px; }
 .segmentado-vista .ic { width: 17px; height: 17px; }
 .campo-check { display: inline-flex; align-items: center; gap: 8px; color: var(--tinta-2); }
@@ -466,6 +466,86 @@ html { accent-color: var(--marca); caret-color: var(--marca); scrollbar-color: v
 .cal-lista { margin-top: 18px; }
 .cal-lista .semana-topo h2 { font-size: 1.35rem; }
 .cal-lista .nota { margin-top: 12px; }
+
+/* ------------------------------------------------------------------ peso */
+.peso {
+  --g-ponto: #8A86A6; --g-tend: var(--marca);
+  display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px 28px; align-items: start;
+  padding: 20px clamp(16px, 3vw, 32px) 64px;
+}
+.peso > .renome { grid-column: 1 / -1; margin: 0; }
+.peso-principal { grid-column: 1; grid-row: 2; min-width: 0; }
+.peso-lado { grid-column: 2; grid-row: 2; display: grid; gap: 14px; }
+.peso h3 { margin: 0 0 12px; font: 800 1.25rem/1.2 var(--titulo); font-stretch: 85%; }
+.peso-cartao { background: var(--cartao); border: 1px solid var(--linha); border-radius: 14px; padding: 18px; }
+.peso-cartao .campo { margin-bottom: 14px; }
+.peso-cartao .campo:last-child { margin-bottom: 0; }
+.peso-cartao .nota { margin: 0 0 12px; }
+.peso-cartao .nota:empty, .peso-erro:empty { display: none; }
+.peso-cartao .nota:last-child { margin: 10px 0 0; }
+.peso-erro { margin: 0 0 12px; color: var(--perigo); font-size: .88rem; }
+#peso-kg { font-size: 1.35rem; font-weight: 700; min-height: 48px; }
+
+.peso-numeros { display: grid; grid-template-columns: 1.3fr repeat(3, 1fr); gap: 12px 24px; align-items: end; margin: 0 0 18px; }
+.peso-numeros dt { font-size: .88rem; font-weight: 600; color: var(--tinta-2); }
+.peso-numeros dd { margin: 0; font-size: 1.3rem; font-weight: 700; line-height: 1.3; }
+.peso-numeros dd.nota { font-size: .84rem; font-weight: 400; }
+.peso-numeros .peso-hoje dd { font-size: 1.1rem; font-weight: 600; color: var(--tinta-2); }
+.peso-numeros b { font-size: 3.1rem; font-weight: 700; line-height: 1; letter-spacing: -.02em; color: var(--tinta); font-variant-numeric: proportional-nums; }
+
+.peso-grafico-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px 20px; flex-wrap: wrap; margin-bottom: 12px; }
+.peso-legenda { display: flex; gap: 16px; margin: 0; font-size: .85rem; color: var(--tinta-2); }
+.leg-ponto::before, .leg-linha::before { content: ''; display: inline-block; margin-right: 7px; vertical-align: middle; }
+.leg-ponto::before { width: 8px; height: 8px; border-radius: 50%; background: var(--g-ponto); }
+.leg-linha::before { width: 14px; height: 2px; border-radius: 1px; background: var(--g-tend); }
+.grafico-box { position: relative; }
+.peso-grafico { height: 280px; touch-action: pan-y; }
+.peso-grafico svg { display: block; border-radius: 6px; }
+.grafico-vazio { margin: 0; height: 100%; display: grid; place-items: center; color: var(--tinta-3); }
+.g-grade { stroke: var(--linha); stroke-width: 1; }
+.g-eixo { fill: var(--tinta-3); font-size: 12px; }
+.g-meta { stroke: var(--tinta-2); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.g-ponto { fill: var(--g-ponto); stroke: var(--cartao); stroke-width: 1.5; }
+.g-tend { fill: none; stroke: var(--g-tend); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.g-fim { fill: var(--tinta); font-size: 14px; font-weight: 700; }
+.g-mira { stroke: var(--linha-forte); stroke-width: 1; }
+.g-foco-tend, .g-foco-ponto { stroke: var(--cartao); stroke-width: 2; }
+.g-foco-tend { fill: var(--g-tend); }
+.g-foco-ponto { fill: var(--g-ponto); }
+.peso-dica {
+  position: absolute; top: 6px; display: grid; gap: 2px; padding: 8px 12px; border-radius: 8px; pointer-events: none; white-space: nowrap;
+  background: var(--cartao); font-size: .85rem; color: var(--tinta-2); box-shadow: 0 6px 18px rgba(28, 27, 51, .16), 0 0 0 1px var(--linha);
+}
+.peso-dica b { color: var(--tinta); }
+
+.peso-lista-topo { display: flex; align-items: center; gap: 8px; margin: 26px 0 6px; }
+.peso-lista-topo h3 { margin: 0 auto 0 0; }
+.peso-tabela { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+.peso-tabela td { padding: 7px 4px; border-bottom: 1px solid var(--linha); }
+.peso-tabela td small { margin-left: 10px; color: var(--tinta-3); }
+.peso-tabela .num { text-align: right; font-weight: 700; }
+.peso-tabela .td-peso-acoes { width: 1%; padding-left: 20px; white-space: nowrap; text-align: right; }
+.peso-tabela .btn-mini { border-color: transparent; background: none; }
+.peso-tabela .btn-mini:hover { border-color: var(--linha-forte); }
+.peso-tabela .btn-x { vertical-align: middle; }
+
+@media (max-width: 860px) {
+  .peso { grid-template-columns: minmax(0, 1fr); }
+  /* no celular: registrar, depois a evolução, e a meta por último */
+  .peso-lado { display: contents; }
+  .peso-principal { grid-column: 1; grid-row: auto; order: 1; }
+  #peso-meta-form { order: 2; }
+  #peso-form { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  #peso-form > :not(.campo) { grid-column: 1 / -1; }
+  #peso-form input { min-height: 48px; }
+  .peso-numeros { grid-template-columns: repeat(3, 1fr); gap: 14px 12px; }
+  .peso-hoje { grid-column: 1 / -1; }
+  .peso-numeros dd { font-size: 1.15rem; }
+  .peso-numeros dd.nota { font-size: .8rem; line-height: 1.3; }
+  .peso-numeros { align-items: start; }
+}
+/* o celular dá zoom ao tocar num campo com letra menor que 16px */
+@media (pointer: coarse) { .peso input { font-size: 16px; } #peso-kg { font-size: 1.35rem; } }
 
 /* ------------------------------------------------------------------ assistente */
 .fab {

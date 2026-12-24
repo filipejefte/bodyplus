@@ -6,10 +6,13 @@
   <title>Body+</title>
   <meta name="description" content="Seus treinos de corrida, musculação e outras modalidades, cada um na sua data, enviados para o Garmin Connect por um script colado na aba do navegador.">
   <link rel="icon" href="assets/icone.svg" type="image/svg+xml">
-  <meta name="theme-color" content="#1C1B33">
+  <meta name="theme-color" content="#F2F1F6">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="assets/icone-180.png">
+  <meta name="apple-mobile-web-app-title" content="Body+">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,500..900&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,500..900&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" crossorigin>
   <link rel="stylesheet" href="web/style.css">
 </head>
 <body>
@@ -29,27 +32,31 @@
 
   <header class="topo">
     <h1 class="marca">Body<svg class="mais" viewBox="0 0 40 40" aria-hidden="true"><path d="M14 0h12v14h14v12H26v14H14V26H0V14h14z"/></svg><span class="sr">+</span></h1>
-    <p class="fonte" id="fonte" aria-live="polite"></p>
+    <nav class="segmentado" id="areas" aria-label="Áreas do Body+">
+      <a href="#treinos" class="ativo" aria-current="page">Treinos</a>
+      <a href="#peso">Peso</a>
+    </nav>
+    <p class="fonte" id="fonte" data-area="treinos" aria-live="polite"></p>
     <button class="nuvem-status" id="nuvem-status" hidden aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-nuvem"/></svg><span></span></button>
     <div class="acoes-topo">
       <button class="btn btn-apoio" data-apoiar aria-haspopup="dialog"><svg class="ic ic-cheio" aria-hidden="true"><use href="#i-coracao"/></svg>Apoiar</button>
-      <button class="btn btn-claro" data-importar title="PDF do Time Híbrido ou planilha .xlsx">Importar</button>
+      <button class="btn btn-claro" data-importar data-area="treinos" title="PDF do Time Híbrido ou planilha .xlsx">Importar</button>
       <input type="file" id="arquivo" accept=".pdf,.xlsx,.xlsm" hidden>
       <details class="menu">
         <summary class="btn btn-claro btn-icone" aria-label="Mais opções"><svg class="ic ic-cheio" aria-hidden="true"><use href="#i-mais-opcoes"/></svg></summary>
         <div class="menu-itens">
           <button id="btn-nuvem">Salvar na nuvem…</button>
-          <button id="btn-baixar">Baixar planilha (.xlsx)</button>
-          <button id="btn-recarregar">Recarregar data/treinos.xlsx</button>
-          <button id="btn-descartar">Descartar todas as edições</button>
-          <button id="btn-zerar">Começar do zero</button>
+          <button id="btn-baixar" data-area="treinos">Baixar planilha (.xlsx)</button>
+          <button id="btn-recarregar" data-area="treinos">Recarregar data/treinos.xlsx</button>
+          <button id="btn-descartar" data-area="treinos">Descartar todas as edições</button>
+          <button id="btn-zerar" data-area="treinos">Começar do zero</button>
         </div>
       </details>
-      <button class="btn btn-primario" data-novo-em="">+ Novo treino</button>
+      <button class="btn btn-primario" data-novo-em="" data-area="treinos">+ Novo treino</button>
     </div>
   </header>
 
-  <section class="filtros" aria-label="Visualização e filtros">
+  <section class="filtros" data-area="treinos" aria-label="Visualização e filtros">
     <div class="segmentado segmentado-vista" id="vista" role="group" aria-label="Visualização">
       <button data-v="semanas" class="ativo" aria-pressed="true"><svg class="ic" aria-hidden="true"><use href="#i-lista"/></svg>Semanas</button>
       <button data-v="calendario" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-calendario"/></svg>Calendário</button>
@@ -65,7 +72,7 @@
     </label>
   </section>
 
-  <main class="layout">
+  <main class="layout" data-area="treinos">
     <section class="semanas" id="semanas" aria-label="Treinos por semana">
       <div class="vazio"><p class="vazio-titulo">Carregando…</p></div>
     </section>
@@ -127,7 +134,72 @@
     </aside>
   </main>
 
-  <button class="fab" id="btn-ia" aria-haspopup="dialog" title="Peça em texto o que quer mudar nos treinos"><svg class="ic" aria-hidden="true"><use href="#i-conversa"/></svg><span>Assistente</span></button>
+  <main class="peso" data-area="peso" hidden aria-labelledby="peso-titulo">
+    <h2 class="sr" id="peso-titulo">Peso</h2>
+    <p class="renome" id="peso-sem-guardar" hidden>Este navegador não deixou guardar dados (janela anônima, por exemplo): não dá para salvar pesagens aqui.</p>
+    <section class="peso-lado" aria-label="Registrar">
+      <form class="peso-cartao" id="peso-form" novalidate>
+        <h3>Nova pesagem</h3>
+        <label class="campo"><span>Peso</span><span class="com-sufixo"><input id="peso-kg" inputmode="decimal" autocomplete="off" placeholder="0,0" aria-describedby="peso-erro peso-ja"><i>kg</i></span></label>
+        <label class="campo"><span>Data</span><input type="date" id="peso-data" data-auto="1" required></label>
+        <p class="peso-erro" id="peso-erro" role="alert"></p>
+        <p class="nota" id="peso-ja"></p>
+        <button class="btn btn-primario btn-cheio">Salvar</button>
+      </form>
+      <form class="peso-cartao" id="peso-meta-form" novalidate>
+        <label class="campo"><span>Meta de peso</span><span class="com-sufixo"><input id="peso-meta-campo" inputmode="decimal" autocomplete="off" placeholder="sem meta"><i>kg</i></span></label>
+      </form>
+    </section>
+
+    <section class="peso-principal" aria-label="Evolução do peso">
+      <div class="vazio" id="peso-vazio">
+        <p class="vazio-titulo">Nenhuma pesagem ainda</p>
+        <p>Registre a primeira no formulário, ou traga o histórico de outro aplicativo num arquivo CSV com as colunas <b>data</b> e <b>peso</b>, em quilos.</p>
+        <div class="vazio-acoes"><button class="btn btn-claro" type="button" data-peso-importar>Importar CSV</button></div>
+      </div>
+      <div id="peso-dados" hidden>
+        <dl class="peso-numeros">
+          <div class="peso-hoje"><dt>Tendência</dt><dd><b id="peso-tend"></b> kg</dd></div>
+          <div><dt>Última pesagem</dt><dd id="peso-ult"></dd><dd class="nota" id="peso-ult-quando"></dd></div>
+          <div><dt>Ritmo</dt><dd id="peso-ritmo"></dd><dd class="nota" id="peso-ritmo-nota"></dd></div>
+          <div><dt>Meta</dt><dd id="peso-meta"></dd><dd class="nota" id="peso-meta-nota"></dd></div>
+        </dl>
+        <div class="peso-cartao">
+          <div class="peso-grafico-topo">
+            <div class="segmentado" id="peso-periodo" role="group" aria-label="Período">
+              <button type="button" data-dias="30">30 dias</button>
+              <button type="button" data-dias="90">90 dias</button>
+              <button type="button" data-dias="365">1 ano</button>
+              <button type="button" data-dias="0">Tudo</button>
+            </div>
+            <p class="peso-legenda"><span class="leg-ponto">Pesagem</span><span class="leg-linha">Tendência</span></p>
+          </div>
+          <div class="grafico-box">
+            <div class="peso-grafico" id="peso-grafico"></div>
+            <div class="peso-dica" id="peso-dica" aria-live="polite" hidden>
+              <span id="peso-dica-data"></span>
+              <span class="leg-ponto"><b id="peso-dica-kg"></b> pesagem</span>
+              <span class="leg-linha"><b id="peso-dica-tend"></b> tendência</span>
+            </div>
+          </div>
+          <p class="nota">A tendência suaviza o sobe e desce de cada dia (água, comida, horário). Olhe para ela, não para uma pesagem só.</p>
+        </div>
+        <div class="peso-lista-topo">
+          <h3>Pesagens</h3>
+          <button class="btn-mini" type="button" data-peso-importar>Importar CSV</button>
+          <button class="btn-mini" type="button" id="peso-baixar">Baixar CSV</button>
+        </div>
+        <table class="peso-tabela">
+          <thead class="sr"><tr><th scope="col">Data</th><th scope="col">Peso</th><th scope="col">Ações</th></tr></thead>
+          <tbody id="peso-linhas"></tbody>
+        </table>
+        <button class="btn-mini" type="button" id="peso-todas" hidden></button>
+      </div>
+      <input type="file" id="peso-arquivo" accept=".csv,text/csv" hidden>
+    </section>
+  </main>
+
+  <button class="fab" data-area="treinos" id="btn-ia" aria-haspopup="dialog" title="Peça em texto o que quer mudar nos treinos"><svg class="ic" aria-hidden="true"><use href="#i-conversa"/></svg><span>Assistente</span></button>
 
   <aside class="gaveta" id="gaveta" hidden aria-modal="true" role="dialog" aria-labelledby="gaveta-titulo">
     <div class="gaveta-fundo" data-fechar></div>
@@ -235,8 +307,8 @@
       <button class="btn btn-claro" id="nuvem-voltar">Voltar para ele</button>
     </div>
     <div id="nuvem-desligada">
-      <p>Seus treinos ficam guardados na nuvem e abrem iguais no celular ou em outro computador. Cada mudança é salva sozinha.</p>
-      <p class="nota">O plano sai deste aparelho já cifrado, com uma chave que só existe no seu código: nem o Body+ consegue ler.</p>
+      <p>Seus treinos e pesagens ficam guardados na nuvem e abrem iguais no celular ou em outro computador. Cada mudança é salva sozinha.</p>
+      <p class="nota">Tudo sai deste aparelho já cifrado, com uma chave que só existe no seu código: nem o Body+ consegue ler.</p>
       <div class="dialogo-rodape nuvem-ativar"><button class="btn btn-primario" id="nuvem-ativar">Ativar neste aparelho</button></div>
       <form class="nuvem-entrar" id="nuvem-entrar">
         <label class="campo"><span>Já ativou em outro aparelho? Cole o código</span>
@@ -254,7 +326,7 @@
         <div><span class="pix-rotulo">Seu código</span><b class="pix-valor" id="nuvem-cod"></b></div>
         <button class="btn btn-claro" id="nuvem-copiar-cod">Copiar código</button>
       </div>
-      <p class="nota">Guarde o código: sem ele não há como recuperar o plano. Quem tiver o link ou o código abre e muda os seus treinos — mande só para você mesmo.</p>
+      <p class="nota">Guarde o código: sem ele não há como recuperar nada. Quem tiver o link ou o código abre e muda os seus treinos e pesagens — mande só para você mesmo.</p>
       <div class="dialogo-rodape"><button class="btn btn-claro btn-perigo" id="nuvem-apagar">Apagar da nuvem</button><button class="btn btn-claro" id="nuvem-desligar">Desligar neste aparelho</button></div>
     </div>
   </dialog>
@@ -280,6 +352,9 @@
   <script src="extensao/uploader.js"></script>
   <script src="web/app.js"></script>
   <script src="web/assistente.js"></script>
+  <script src="web/registros.js"></script>
+  <script src="web/peso.js"></script>
   <script src="web/nuvem.js"></script>
+  <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
 </body>
 </html>

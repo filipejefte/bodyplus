@@ -71,6 +71,9 @@ const N = require('./nuvem.js');
   assert.strictEqual(a.id, b.id);
   assert.match(a.id, /^[0-9a-f]{64}$/);
   assert.notStrictEqual((await N.derivar(N.novoCodigo())).id, a.id);
+  const reg = await N.derivar(cod, 'registros');
+  assert.match(reg.id, /^[0-9a-f]{64}$/);
+  assert.notStrictEqual(reg.id, a.id, 'peso e plano em blocos separados');
   const plano = JSON.stringify({ base: { cardio: [] }, atual: { cardio: [{ nome: 'Corrida leve' }] }, notas: 'á'.repeat(5000) });
   const cifrado = await N.cifrar(a.chave, plano);
   assert.match(cifrado, /^[A-Za-z0-9+/=]+$/);
@@ -80,3 +83,46 @@ const N = require('./nuvem.js');
   await assert.rejects(N.decifrar((await N.derivar(N.novoCodigo())).chave, cifrado), 'outro código não abre');
   assert.notStrictEqual(await N.cifrar(a.chave, plano), cifrado, 'cada gravação com iv novo');
 })().catch((e) => { console.error(e); process.exit(1); });
+
+// Registros: dois aparelhos se juntam sozinhos, em qualquer ordem, e o apagado não volta
+const R = require('./registros.js');
+{
+  const t = (n) => new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString();
+  const reg = (id, n, extra) => ({ id, tipo: 'peso', alterado: t(n), ...extra });
+  const pc = [reg('a', 1, { kg: 80 }), reg('b', 5, { apagado: true }), reg('d', 7, { kg: 1 })];
+  const cel = [reg('a', 2, { kg: 81 }), reg('b', 3, { kg: 79 }), reg('c', 4, { kg: 78 }), reg('d', 7, { kg: 2 })];
+  const unir = (...listas) => { const m = new Map(); listas.forEach((l) => R.juntar(m, l)); return Object.fromEntries([...m].sort()); };
+  const u = unir(pc, cel);
+  assert.deepStrictEqual(u, unir(cel, pc), 'a ordem não muda o resultado, nem no empate de horário');
+  assert.strictEqual(u.a.kg, 81);
+  assert(u.b.apagado, 'apagado depois da edição continua apagado');
+  assert.strictEqual(u.c.kg, 78);
+  assert.deepStrictEqual(R.juntar(new Map(Object.entries(u)), pc), [], 'juntar de novo não traz novidade');
+  assert.deepStrictEqual(R.juntar(new Map(), [null, {}, { id: 'x', tipo: 'peso', alterado: 'ontem' }]), [], 'registro quebrado fica de fora');
+  assert(R.vence({ ...cel[0], alterado: R.carimbo(cel[0], 0) }, cel[0]), 'relógio atrasado não perde a edição');
+}
+
+// Peso: tendência, ritmo e leitura de arquivo
+const P = require('./peso.js');
+{
+  const serie = (n, kg, pula = 1) => Array.from({ length: n }, (_, i) => ({ data: P.isoDoDia(P.dia('2026-03-01') + i * pula), kg: kg(i) }));
+  assert(P.tendencia(serie(10, () => 80)).every((p) => p.tend === 80), 'peso parado, tendência parada');
+  const salto = P.tendencia([...serie(10, () => 80), { data: '2026-03-11', kg: 83 }]).pop();
+  assert(salto.tend > 80.2 && salto.tend < 80.8, 'um dia fora da curva mexe pouco');
+  const volta = P.tendencia([{ data: '2026-03-01', kg: 80 }, { data: '2026-05-01', kg: 74 }]);
+  assert.strictEqual(volta[1].tend, 74, 'depois de uma pausa longa recomeça');
+  assert.notStrictEqual(volta[1].trecho, volta[0].trecho);
+  const cai = serie(28, (i) => 80 - i * 0.1);
+  assert(Math.abs(P.ritmo(cai, cai[27].data) + 0.7) < 1e-9, 'cai 0,1 por dia = 0,7 por semana');
+  assert.strictEqual(P.ritmo(cai.slice(0, 3), cai[27].data), null);
+  assert.strictEqual(P.ritmo(cai, '2026-08-01'), null, 'sem pesagem recente não há ritmo');
+
+  assert.deepStrictEqual(['72,44', '72.4 kg', ' 70 ', '5', '724', 'abc', '', null].map(P.lerKg), [72.4, 72.4, 70, null, null, null, null, null]);
+  assert.deepStrictEqual(['2026-02-28', '5/3/2026', '2026-02-30', '31/04/2026', 'x'].map(P.lerData), ['2026-02-28', '2026-03-05', null, null, null]);
+  assert.deepStrictEqual(P.lerCsv('\uFEFFdata;peso_kg\r\n2026-03-02;80,5\r\n2026-03-01;81\r\n2026-03-02;80,4\r\nlixo;1\r\n'),
+    { pesagens: [{ data: '2026-03-01', kg: 81 }, { data: '2026-03-02', kg: 80.4 }], ignoradas: 1 });
+  assert.deepStrictEqual(P.lerCsv('Date,Weight\n2026-03-01,"80.2"').pesagens, [{ data: '2026-03-01', kg: 80.2 }]);
+  assert.throws(() => P.lerCsv('Date,Weight (lbs)\n2026-03-01,180'), /libras/);
+  assert.throws(() => P.lerCsv('a;b\n1;2'), /primeira linha/);
+  assert.deepStrictEqual(P.marcasEixo(78.2, 81.9), [78, 79, 80, 81, 82]);
+}

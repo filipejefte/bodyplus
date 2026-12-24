@@ -1,11 +1,12 @@
 # Body+
 
-Meus treinos — corrida, bike, musculação, yoga, natação, o que for — cada um
-na sua data, e enviados para o calendário do Garmin Connect por um script
-colado na aba do navegador já logada. Sem login pelo script, sem bloqueio 429.
+Meus treinos e o meu peso, num lugar só. Os treinos (corrida, bike, musculação,
+yoga, natação, o que for) ficam cada um na sua data e vão para o calendário do
+Garmin Connect pela extensão do Body+ ou por um script colado na aba do
+navegador já logada. Sem login pelo script, sem bloqueio 429.
 
 É uma página estática (`index.html` + `web/`). Tudo roda no navegador: as
-edições ficam guardadas nele até você baixar a planilha.
+edições ficam guardadas nele (e na nuvem, se você ligar).
 
 ## Abrir
 
@@ -61,6 +62,35 @@ planilha** num e **Importar → Substituir tudo** no outro.
 - No painel de envio, calendário, "se já existe" e "só simular" ficam em
   **Opções**; limpar o calendário ou "Meus treinos" inteiros fica em **Limpar o
   Garmin inteiro**.
+
+### Peso
+
+**Peso**, no alto da página (ou `#peso` no endereço): digite o peso do dia e
+salve. Uma pesagem por dia; salvar de novo no mesmo dia troca o valor.
+
+- **Tendência** é o número grande: uma média que dá mais valor às pesagens
+  recentes, para o sobe e desce de água e comida não enganar. O gráfico mostra
+  só pesagens que existiram, e a linha se interrompe quando você passa mais de
+  três semanas sem pesar.
+- **Ritmo** é quanto o peso anda por semana, pelas últimas quatro. Precisa de
+  pelo menos 4 pesagens, com 10 dias entre a primeira e a última.
+- **Meta**: o quanto falta é contado a partir da tendência.
+- **Importar CSV** traz o histórico de outro aplicativo: um arquivo com as
+  colunas `data` (AAAA-MM-DD ou DD/MM/AAAA) e `peso` (kg). Dia que já tem
+  pesagem aqui fica como está. **Baixar CSV** faz o caminho de volta.
+
+As pesagens ficam no banco de dados do navegador (IndexedDB), separadas do
+plano de treinos: **Começar do zero** e **Substituir tudo** não mexem nelas.
+
+### Instalar no celular
+
+O Body+ abre em tela cheia, com ícone, e funciona sem internet depois da
+primeira visita.
+
+- **iPhone** (Safari): Compartilhar → **Adicionar à Tela de Início**. O app
+  instalado não enxerga os dados do Safari: na primeira vez, abra **⋯ → Salvar
+  na nuvem** nele e cole o seu código.
+- **Android** (Chrome): menu **⋮** → **Instalar app**.
 
 ### Assistente (IA)
 
@@ -126,8 +156,12 @@ dados do navegador apaga, e o celular tem outro plano. Com ela:
   link ou o código abre e muda os seus treinos — mande só para você.
 - **Sem internet** o topo avisa "salvo só aqui" e as mudanças sobem sozinhas
   quando a conexão volta.
-- **Dois aparelhos mudaram ao mesmo tempo**: o Body+ pergunta qual versão
-  manter. Nada é sobrescrito calado.
+- **Dois aparelhos mudaram ao mesmo tempo**: nos treinos, o Body+ pergunta
+  qual versão manter. Nada é sobrescrito calado.
+- **As pesagens** vão num bloco separado, também cifrado, e se juntam uma a uma
+  sem perguntar: vale a alteração mais nova de cada dia, e o que foi apagado
+  num aparelho some no outro. Abrir um código num aparelho que já tem pesagens
+  soma as duas listas.
 - **Voltar atrás**: quando o plano da nuvem substitui o do aparelho (ao abrir
   um código num aparelho que já tinha treinos, ou ao escolher "Usar a da
   nuvem"), o anterior fica guardado por 7 dias. A janela **Salvar na nuvem**
@@ -259,14 +293,18 @@ Z1 50–59% · Z2 60–69% · Z3 70–79% · Z4 80–89% · Z5 90–95%.
 index.html            página
 web/app.js            interface: semanas, editor, novo treino, importar, envio, Pix
 web/assistente.js     chat do assistente: propõe mudanças, você aplica ou desfaz
-web/nuvem.js          nuvem: código → id + chave, plano cifrado no Worker, conflitos
+web/registros.js      peso (e, depois, nutrição): um registro por item no IndexedDB, com junção entre aparelhos
+web/peso.js           tela de peso: tendência, ritmo, gráfico, CSV
+web/nuvem.js          nuvem: código → id + chave, plano e registros cifrados no Worker, conflitos
+manifest.webmanifest  nome e ícones do app instalado
+sw.js                 abre sem internet (a rede sempre vem primeiro)
 worker/index.js       Cloudflare Worker: chave do Gemini e planos cifrados (KV) — node worker/teste.mjs
 worker/gemini.js      regra de assunto e conversão do chat para o Gemini
 web/builder.js        linhas da planilha → JSON do Garmin (nomes, passos, datas do plano)
 web/pdf-plano.js      leitura do PDF do Time Híbrido (pdf.js, no navegador)
 web/depara.js         De-para padrão exercício → catálogo do Garmin
 web/style.css         visual
-web/teste.js          conferência do montador e do envio: node web/teste.js
+web/teste.js          conferência do montador, do envio, da nuvem, dos registros e do peso: node web/teste.js
 extensao/uploader.js  envio que roda na aba do Garmin (extensão e script de colar)
 extensao/background.js  abre a aba do Garmin e roda o envio nela
 extensao/ponte.js     liga a página do Body+ à extensão

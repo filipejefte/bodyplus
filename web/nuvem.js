@@ -11,6 +11,9 @@
  *
  * Conflito: cada gravação diz em qual versão se baseou; se outro aparelho gravou antes,
  * a página pergunta qual manter (nada se perde calado).
+ *
+ * Registros (web/registros.js: peso e, depois, nutrição) vão num segundo bloco cifrado, com id e
+ * chave próprios tirados do mesmo código. Esse não pergunta nada: junta registro a registro.
  */
 (function (raiz) {
   'use strict';
@@ -35,9 +38,9 @@
   const valido = (c) => { const n = normalizar(c); return n.length === 24 && [...n].every((ch) => LETRAS.includes(ch)); };
   const formatar = (c) => normalizar(c).match(/.{1,4}/g).join('-');
 
-  /** Código → {id: hash hex para o Worker, chave: AES-GCM}. Separados por prefixo: um não revela o outro. */
-  async function derivar(codigo) {
-    const n = normalizar(codigo);
+  /** Código → {id: hash hex para o Worker, chave: AES-GCM}. Separados por prefixo: um não revela o outro. Sem `bloco` = plano. */
+  async function derivar(codigo, bloco) {
+    const n = (bloco ? bloco + ':' : '') + normalizar(codigo);
     const h = async (s) => new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)));
     const id = [...(await h('bodyplus:id:' + n))].map((b) => b.toString(16).padStart(2, '0')).join('');
     const chave = await crypto.subtle.importKey('raw', await h('bodyplus:chave:' + n), 'AES-GCM', false, ['encrypt', 'decrypt']);
@@ -74,7 +77,7 @@
   // ---------------------------------------------------------------------
   // Sincronização (só no navegador)
   // ---------------------------------------------------------------------
-  const A = raiz.BodyApp;
+  const A = raiz.BodyApp, R = raiz.BodyRegistros;
   const $ = (s) => document.querySelector(s);
   const CHAVE_LS = 'bodyplus:nuvem';           // {codigo, versao, pendente, em} — só neste aparelho
   const ESPERA_MS = 3000;                      // junta várias edições seguidas numa gravação
@@ -123,15 +126,15 @@
     try { localStorage.removeItem(CHAVE_ANTES); } catch (e) { /* ok */ }
     A.substituir(a.estado);                    // salva no navegador; com a nuvem ligada, sobe sozinho
     guardar();
-    if (conf) agendar(500);
+    if (conf) { agendar(500); agendarRegistros(1500); }
     A.toast('Pronto: voltou o plano que estava neste aparelho.', 4000);
   }
   const credenciais = async () => cred || (cred = await derivar(conf.codigo));
   const linkDe = (codigo) => `${location.origin}${location.pathname}#nuvem=${formatar(codigo)}`;
   const hora = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
 
-  async function pedir(metodo, corpo, keepalive) {
-    const { id } = await credenciais();
+  async function pedir(metodo, corpo, keepalive, idDe) {
+    const id = idDe || (await credenciais()).id;
     let r;
     try {
       r = await fetch(`${A.WORKER}/plano/${id}`, {
@@ -187,6 +190,63 @@
     }
   }
 
+  // ---------------------------------------------------------------------
+  // Registros: baixa, junta e devolve o que faltava lá
+  // ponytail: um bloco só com tudo; dividir por mês quando o diário de nutrição fizer ele crescer.
+  // ---------------------------------------------------------------------
+  let regSituacao = 'salvo', regDetalhe = '', regTimer = null, regOcupado = false, regDeNovo = false;
+  function agendarRegistros(ms) { clearTimeout(regTimer); regTimer = setTimeout(sincronizarRegistros, ms); }
+
+  async function sincronizarRegistros() {
+    clearTimeout(regTimer);
+    if (!conf) return;
+    if (regOcupado) { regDeNovo = true; return; }
+    regOcupado = true; regDeNovo = false;
+    const codigo = conf.codigo, mudou = () => !conf || conf.codigo !== codigo;   // desligou ou trocou de código no meio
+    try {
+      await R.pronto;
+      const { id, chave } = await derivar(codigo, 'registros');
+      for (let vez = 0; ; vez++) {
+        const r = await pedir('GET', null, false, id);
+        if (mudou()) return;
+        if (r.status === 404 && conf.registros) {   // já existiu: outro aparelho pode ter apagado a nuvem; confere antes de recriar
+          const plano = await pedir('GET');
+          if (mudou()) return;
+          if (plano.status === 404) { setTimeout(conferir); return; }
+          if (plano.status !== 200) throw new Error(plano.j.erro || 'a nuvem respondeu ' + plano.status);
+        }
+        if (r.status !== 200 && r.status !== 404) throw new Error(r.j.erro || 'a nuvem respondeu ' + r.status);
+        let la = [], versao = 0;
+        if (r.status === 200) {
+          versao = r.j.versao;
+          try { la = JSON.parse(await decifrar(chave, r.j.dados)).registros; } catch (e) { throw new Error('não consegui abrir as pesagens da nuvem'); }
+          if (!Array.isArray(la)) throw new Error('pesagens da nuvem em formato desconhecido');
+          if (mudou()) return;
+          await R.receber(la);
+        }
+        if (R.temNovidade(la)) {
+          regSituacao = 'salvando'; render();
+          const dados = await cifrar(chave, JSON.stringify({ registros: R.tudo() }));
+          if (mudou()) return;
+          const p = await pedir('PUT', { base: versao, dados }, false, id);
+          if (p.status === 409 && vez < 4) continue;   // outro aparelho gravou agora: junta de novo
+          if (p.status !== 200) throw new Error(p.j.erro || 'a nuvem respondeu ' + p.status);
+          versao = p.j.versao;
+        }
+        if (mudou()) return;
+        if (conf.registros !== versao) { conf.registros = versao; guardar(); }
+        break;
+      }
+      regSituacao = 'salvo';
+    } catch (e) {
+      regSituacao = 'erro'; regDetalhe = e.message;
+      agendarRegistros(30000);
+    } finally {
+      regOcupado = false; render();
+      if (regDeNovo) agendarRegistros(300);
+    }
+  }
+
   /** Abriu a página ou voltou para a aba: a nuvem tem versão mais nova? */
   async function conferir() {
     if (!conf || ocupado || conflito || conferindo) return;   // uma conferência por vez (voltar para a aba dispara várias)
@@ -198,6 +258,7 @@
         A.toast('O plano foi apagado da nuvem em outro aparelho. Este aparelho continua com os treinos dele.', 6000);
         return;
       }
+      sincronizarRegistros();                  // só depois de ver que a nuvem existe: não recria a que foi apagada
       if (r.versao > conf.versao) {
         if (conf.pendente) return resolverConflito(r.versao, r);
         aplicarRemoto(r);
@@ -247,6 +308,7 @@
       A.toast('Não consegui ativar a nuvem: ' + msg + '.', 6000);
       return;
     }
+    sincronizarRegistros();
     A.toast('Nuvem ativada: daqui em diante tudo é salvo sozinho.', 4000);
   }
 
@@ -260,6 +322,7 @@
       if (A.temTreinos() && !confirm('Abrir o plano da nuvem troca os treinos deste aparelho pelos de lá (o daqui fica guardado para voltar). Continuar?')) throw new Error('');
       const guardou = guardarAntes(antes);
       aplicarRemoto(r);
+      sincronizarRegistros();
       A.toast('Pronto: este aparelho usa o plano da nuvem e salva nela sozinho.' + (guardou ? GUARDADO : ''), guardou ? 7000 : 4000);
       return true;
     } catch (e) {
@@ -275,12 +338,15 @@
   }
 
   async function apagar() {
-    if (!confirm('Apagar o plano da nuvem? Os outros aparelhos param de sincronizar; este continua com os treinos dele.')) return;
+    if (!confirm('Apagar da nuvem o plano e as pesagens? Os outros aparelhos param de sincronizar; este continua com o que tem.')) return;
     try {
-      const r = await pedir('DELETE');
-      if (r.status !== 200) throw new Error(r.j.erro || 'a nuvem respondeu ' + r.status);
+      const { id } = await derivar(conf.codigo, 'registros');
+      for (const bloco of [id, undefined]) {   // o plano por último: se falhar no meio, a nuvem continua ligada e dá para repetir
+        const r = await pedir('DELETE', null, false, bloco);
+        if (r.status !== 200) throw new Error(r.j.erro || 'a nuvem respondeu ' + r.status);
+      }
       clearTimeout(timer); conf = null; cred = null; situacao = 'desligada'; guardar();
-      A.toast('Plano apagado da nuvem.');
+      A.toast('Plano e pesagens apagados da nuvem.');
     } catch (e) { A.toast('Não consegui apagar: ' + e.message + '.', 5000); }
   }
 
@@ -292,12 +358,14 @@
     erro: 'Nuvem: sem conexão, salvo só aqui', conflito: 'Nuvem: escolha qual versão manter',
   };
   function render() {
+    // um status só: o do plano manda; com ele salvo, vale o dos registros
+    const geral = situacao === 'salvo' ? regSituacao : situacao, motivo = situacao === 'erro' ? detalhe : regDetalhe;
     const st = $('#nuvem-status');
     st.hidden = !conf;
     if (conf) {
-      st.querySelector('span').textContent = TEXTO[situacao] || 'Nuvem';
-      st.className = 'nuvem-status' + (situacao === 'erro' || situacao === 'conflito' ? ' nuvem-aviso' : '');
-      st.title = situacao === 'erro' ? detalhe + ' — tento de novo sozinho' : conf.em ? 'Última gravação: ' + hora(conf.em) : '';
+      st.querySelector('span').textContent = TEXTO[geral] || 'Nuvem';
+      st.className = 'nuvem-status' + (geral === 'erro' || geral === 'conflito' ? ' nuvem-aviso' : '');
+      st.title = geral === 'erro' ? motivo + ' — tento de novo sozinho' : conf.em ? 'Última gravação: ' + hora(conf.em) : '';
     }
     const antes = lerAntes();
     $('#nuvem-antes').hidden = !antes;
@@ -305,7 +373,7 @@
     $('#nuvem-desligada').hidden = !!conf;
     $('#nuvem-ligada').hidden = !conf;
     if (conf) {
-      $('#nuvem-estado').textContent = situacao === 'erro' ? `Sem conexão com a nuvem (${detalhe}). As mudanças ficam neste aparelho e sobem sozinhas quando a conexão voltar.`
+      $('#nuvem-estado').textContent = geral === 'erro' ? `Sem conexão com a nuvem (${motivo}). As mudanças ficam neste aparelho e sobem sozinhas quando a conexão voltar.`
         : conf.em ? `Tudo salvo. Última gravação: ${hora(conf.em)}.` : 'Salvando…';
       $('#nuvem-link').textContent = linkDe(conf.codigo);
       $('#nuvem-cod').textContent = formatar(conf.codigo);
@@ -319,8 +387,15 @@
     guardar();
     agendar(ESPERA_MS);
   });
+  document.addEventListener('bodyplus:registros', (e) => {
+    if (!conf || e.detail.origem !== 'aqui') return;
+    if (regSituacao !== 'erro') regSituacao = 'pendente';
+    render();
+    agendarRegistros(800);
+  });
   document.addEventListener('visibilitychange', () => {
     if (!conf) return;
+    if (document.visibilityState === 'hidden' && regSituacao === 'pendente') sincronizarRegistros();
     if (document.visibilityState === 'hidden' && conf.pendente) { clearTimeout(timer); enviar(true); }
     if (document.visibilityState === 'visible') conferir();
   });

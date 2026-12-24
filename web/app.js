@@ -1215,7 +1215,6 @@
 
     // menu
     $('#btn-baixar').addEventListener('click', () => { $('.menu').open = false; baixarPlanilha(); });
-    $('#btn-recarregar').hidden = !LOCAL;
     $('#btn-recarregar').addEventListener('click', async () => {
       $('.menu').open = false;
       if (D.treinos.length && !confirm('Recarregar data/treinos.xlsx tira da página o que está aqui agora (inclusive edições). Continuar?')) return;
@@ -1235,6 +1234,20 @@
       iniciar(estadoVazio());
       toast('Página vazia. Crie um treino ou importe um plano.');
     });
+
+    // áreas: Treinos ou Peso (#peso no endereço)
+    const mostrarArea = () => {
+      const area = location.hash === '#peso' ? 'peso' : 'treinos';
+      $$('[data-area]').forEach((e) => { e.hidden = e.dataset.area !== area; });
+      if (!LOCAL) $('#btn-recarregar').hidden = true;      // a planilha do projeto só existe no seu PC
+      $$('#areas a').forEach((a) => {
+        const on = a.hash === '#' + area;
+        a.classList.toggle('ativo', on);
+        if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+      });
+    };
+    addEventListener('hashchange', mostrarArea);
+    mostrarArea();
 
     // filtros
     $('#filtro').addEventListener('click', (e) => {
