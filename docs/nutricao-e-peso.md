@@ -212,12 +212,14 @@ migrado chega marcado como **não conferido**, com sugestão da TACO quando houv
 ## 8. Ordem de construção
 
 1. **Base** (feita em 23/12/2026): armazenamento por registro, nuvem, instalação no celular. Na nuvem,
-   por enquanto, um bloco só para todos os registros; dividir por mês quando o diário fizer ele crescer.
+   por enquanto, um bloco só para todos os registros. Medido com 16 alimentos por dia: uns 380 mil
+   caracteres por ano, e o limite é 1,5 milhão. Dividir por ano antes de completar três.
 2. **Peso** (feito em 23/12/2026): tela, tendência, entrada manual, importação das pesagens por CSV.
    Medidas corporais ficaram para depois.
 3. **Pesagem automática** (construída em 24/12/2026): atalho do iPhone e caixa de entrada no Worker.
    Testada com envios simulados; falta conferir num iPhone.
-4. **Diário**: TACO, meus alimentos, recentes, refeições salvas, copiar, adição rápida, metas.
+4. **Diário** (construído em 24/12/2026): TACO, meus alimentos, recentes, refeições salvas, copiar, adição
+   rápida, metas. Entrou junto a busca de industrializados no Open Food Facts, por botão.
 5. **Migração** do diário, dos alimentos e das refeições do MFP.
 6. **Código de barras** e criação pelo rótulo. A partir daqui dá para largar o MFP.
 7. **Meta por treino** e calorias do Garmin.

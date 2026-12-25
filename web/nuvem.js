@@ -221,9 +221,11 @@
 
   // ---------------------------------------------------------------------
   // Registros: baixa, junta e devolve o que faltava lá
-  // ponytail: um bloco só com tudo; dividir por mês quando o diário de nutrição fizer ele crescer.
+  // ponytail: um bloco só com tudo. Com 16 alimentos por dia dá uns 380 mil caracteres por ano (medido), e o
+  // Worker aceita 1,5 milhão: dividir por ano antes de o diário completar três.
   // ---------------------------------------------------------------------
   let regSituacao = 'salvo', regDetalhe = '', regTimer = null, regOcupado = false, regDeNovo = false, regEmCurso = null;
+  let regPendente = false;                    // algo mudou aqui e ainda não entrou num envio
   function agendarRegistros(ms) { clearTimeout(regTimer); regTimer = setTimeout(sincronizarRegistros, ms); }
 
   // Pesagem automática: o atalho do iPhone deixa o peso numa caixa do Worker (worker/peso.js), num endereço
@@ -273,12 +275,13 @@
         let la = [], versao = 0;
         if (r.status === 200) {
           versao = r.j.versao;
-          try { la = JSON.parse(await decifrar(chave, r.j.dados)).registros; } catch (e) { throw new Error('não consegui abrir as pesagens da nuvem'); }
-          if (!Array.isArray(la)) throw new Error('pesagens da nuvem em formato desconhecido');
+          try { la = JSON.parse(await decifrar(chave, r.j.dados)).registros; } catch (e) { throw new Error('não consegui abrir os registros da nuvem'); }
+          if (!Array.isArray(la)) throw new Error('registros da nuvem em formato desconhecido');
           if (mudou()) return;
           await R.receber(la);
         }
         await buscarPesos(codigo);
+        regPendente = false;
         if (R.temNovidade(la)) {
           regSituacao = 'salvando'; render();
           const dados = await cifrar(chave, JSON.stringify({ registros: R.tudo() }));
@@ -292,11 +295,11 @@
         if (conf.registros !== versao) { conf.registros = versao; guardar(); }
         break;
       }
-      regSituacao = 'salvo';
+      regSituacao = regPendente ? 'pendente' : 'salvo';
       clearTimeout(pesoTimer);
       if (erroPeso()) pesoTimer = setTimeout(sincronizarRegistros, 60000);   // temporizador próprio: não atrasa outro envio
     } catch (e) {
-      regSituacao = 'erro'; regDetalhe = e.message;
+      regSituacao = 'erro'; regDetalhe = e.message; regPendente = true;
       agendarRegistros(30000);
     } finally {
       regOcupado = false; render();
@@ -418,7 +421,7 @@
 
   async function apagar() {
     const { ligada } = await API.pesagem();
-    if (!conf || !confirm('Apagar da nuvem o plano e as pesagens? Os outros aparelhos param de sincronizar; este continua com o que tem.'
+    if (!conf || !confirm('Apagar da nuvem o plano, as pesagens e o diário de nutrição? Os outros aparelhos param de sincronizar; este continua com o que tem.'
       + (ligada ? ' A pesagem automática para: apague também a automação no app Atalhos do iPhone.' : ''))) return;
     try {
       const minha = conf, { codigo } = conf;
@@ -431,7 +434,7 @@
         if (r.status !== 200) throw new Error(r.j.erro || 'a nuvem respondeu ' + r.status);
       }
       if (conf === minha) { clearTimeout(timer); conf = null; cred = null; situacao = 'desligada'; guardar(); }
-      A.toast('Plano e pesagens apagados da nuvem.');
+      A.toast('Tudo apagado da nuvem.');
     } catch (e) { A.toast('Não consegui apagar: ' + e.message + '.', 5000); agendarRegistros(1000); }
   }
 
@@ -506,14 +509,15 @@
 
   document.addEventListener('bodyplus:registros', (e) => {
     if (!conf || e.detail.origem !== 'aqui') return;
+    regPendente = true;
     if (regSituacao !== 'erro') regSituacao = 'pendente';
     render();
-    agendarRegistros(800);
+    agendarRegistros(4000);                    // junta vários alimentos seguidos num envio só (o Worker aceita 30 pedidos por minuto)
   });
   window.addEventListener('online', conferir);
   document.addEventListener('visibilitychange', () => {
     if (!conf) return;
-    if (document.visibilityState === 'hidden' && regSituacao === 'pendente') sincronizarRegistros();
+    if (document.visibilityState === 'hidden' && regPendente) sincronizarRegistros();
     if (document.visibilityState === 'hidden' && conf.pendente) { clearTimeout(timer); enviar(true); }
     if (document.visibilityState === 'visible') conferir();
   });

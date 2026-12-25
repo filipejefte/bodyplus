@@ -108,7 +108,8 @@
     tudo: () => [...mapa.values()],
     async salvar(...novos) {
       await pronto;
-      await aplicar(novos.map((r) => ({ ...r, alterado: carimbo(mapa.get(r.id)) })), 'aqui');
+      // `semente`: data antiga para a cópia automática (ficha do Open Food Facts), que não pode passar por cima do que a pessoa editou em outro aparelho
+      await aplicar(novos.map(({ semente, ...r }) => ({ ...r, alterado: semente && !mapa.has(r.id) ? semente : carimbo(mapa.get(r.id)) })), 'aqui');
       if (!pediuEspaco && navigator.storage && navigator.storage.persist) {   // pede para o navegador não limpar sozinho
         pediuEspaco = true;
         navigator.storage.persist().catch(() => {});

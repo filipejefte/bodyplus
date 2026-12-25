@@ -1217,7 +1217,13 @@
     if (PIX.copiaECola) { $('#pix-cc').textContent = PIX.copiaECola; $('#pix-cc-box').hidden = false; }
     if (PIX.recebedor) { $('#pix-recebedor').textContent = `Recebedor: ${PIX.recebedor}`; $('#pix-recebedor').hidden = false; }
     document.addEventListener('click', (e) => { if (e.target.closest('[data-apoiar]')) $('#doacao').showModal(); });
-    $$('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); })); // clique fora fecha
+    // clique fora fecha: precisa começar e terminar fora, senão a área vazia da janela ou uma seleção de texto fechariam
+    $$('dialog').forEach((d) => {
+      const fora = (e) => { const r = d.getBoundingClientRect(); return e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
+      let comecou = false;
+      d.addEventListener('pointerdown', (e) => { comecou = fora(e); });
+      d.addEventListener('click', (e) => { if (comecou && fora(e)) d.close(); });
+    });
     $('#btn-copiar-chave').addEventListener('click', () => copiarTexto(PIX.chave, 'Chave Pix copiada. Obrigado pelo apoio!'));
     $('#btn-copiar-cc').addEventListener('click', () => copiarTexto(PIX.copiaECola, 'Código Pix copiado — cole no app do banco.'));
 
@@ -1243,9 +1249,9 @@
       toast('Página vazia. Crie um treino ou importe um plano.');
     });
 
-    // áreas: Treinos ou Peso (#peso no endereço)
+    // áreas: Treinos, Nutrição (#nutricao no endereço) ou Peso (#peso)
     const mostrarArea = () => {
-      const area = location.hash === '#peso' ? 'peso' : 'treinos';
+      const area = ['#peso', '#nutricao'].includes(location.hash) ? location.hash.slice(1) : 'treinos';
       $$('[data-area]').forEach((e) => { e.hidden = e.dataset.area !== area; });
       if (!LOCAL) $('#btn-recarregar').hidden = true;      // a planilha do projeto só existe no seu PC
       $$('#areas a').forEach((a) => {

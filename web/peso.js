@@ -91,6 +91,8 @@
   const CONTAS = { tendencia, ritmo, lerKg, lerData, lerCsv, marcasEixo, dia, isoDoDia };
   if (typeof module !== 'undefined' && module.exports) { module.exports = CONTAS; return; }
 
+  raiz.BodyPeso = CONTAS;                      // a tela de nutrição usa a tendência
+
   // ---------------------------------------------------------------------
   // Tela
   // ---------------------------------------------------------------------

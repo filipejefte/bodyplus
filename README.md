@@ -1,6 +1,6 @@
 # Body+
 
-Meus treinos e o meu peso, num lugar só. Os treinos (corrida, bike, musculação,
+Meus treinos, o meu peso e o que eu como, num lugar só. Os treinos (corrida, bike, musculação,
 yoga, natação, o que for) ficam cada um na sua data e vão para o calendário do
 Garmin Connect pela extensão do Body+ ou por um script colado na aba do
 navegador já logada. Sem login pelo script, sem bloqueio 429.
@@ -102,6 +102,35 @@ pesagem e manda para o Body+, que a mostra na próxima vez que abrir.
 - Precisa do Worker com a rota `/peso`: rode `npx wrangler deploy` na pasta
   `worker/` **antes** de publicar a página.
 
+### Nutrição
+
+**Nutrição**, no alto da página (ou `#nutricao` no endereço): o diário do que você
+comeu, por refeição, contra a sua meta de calorias, proteínas, carboidratos e
+gorduras.
+
+- **+ Adicionar** abre a busca. Os alimentos vêm da **TACO** (Unicamp), completada
+  com alguns do **USDA** que ela não tem (leite, iogurte grego, whey, quinoa).
+  Toque no nome para escolher a quantidade, em gramas ou em medida caseira, ou no
+  **+** para repetir a última quantidade direto.
+- **Recentes** traz primeiro o que você costuma comer naquela refeição.
+- **Refeições**: monte uma vez no diário e use **⋯ → Salvar como refeição**.
+  Depois ela entra inteira com um toque. **⋯ → Copiar de outro dia** também repete.
+- **Buscar industrializados** procura no [Open Food Facts](https://br.openfoodfacts.org).
+  Só acontece quando você toca no botão; o texto da busca e o código do produto
+  que você abrir vão para lá. As fichas são preenchidas por voluntários: confira com o rótulo na primeira vez.
+- **Criar alimento** pede os valores do rótulo e o tamanho da porção.
+  **Adição rápida** registra só os números.
+- **Metas e refeições**: digite a sua meta, ou calcule uma sugestão pela sua
+  altura, idade, peso e rotina. A meta vale do dia em diante; os dias que já
+  passaram ficam com a que tinham. É uma estimativa para adultos e não substitui
+  nutricionista.
+- **Valor desconhecido não vira zero.** Se um alimento não diz a fibra, o total
+  aparece como "ou mais" e diz quantos itens não têm o dado.
+- Cada item guarda uma cópia dos valores: corrigir um alimento não muda os dias
+  que já passaram.
+
+O diário fica no mesmo banco das pesagens e vai para a nuvem junto com elas.
+
 ### Instalar no celular
 
 O Body+ abre em tela cheia, com ícone, e funciona sem internet depois da
@@ -178,7 +207,7 @@ dados do navegador apaga, e o celular tem outro plano. Com ela:
   quando a conexão volta.
 - **Dois aparelhos mudaram ao mesmo tempo**: nos treinos, o Body+ pergunta
   qual versão manter. Nada é sobrescrito calado.
-- **As pesagens** vão num bloco separado, também cifrado, e se juntam uma a uma
+- **As pesagens e o diário de nutrição** vão num bloco separado, também cifrado, e se juntam uma a uma
   sem perguntar: vale a alteração mais nova de cada dia, e o que foi apagado
   num aparelho some no outro. Abrir um código num aparelho que já tem pesagens
   soma as duas listas.
@@ -313,8 +342,10 @@ Z1 50–59% · Z2 60–69% · Z3 70–79% · Z4 80–89% · Z5 90–95%.
 index.html            página
 web/app.js            interface: semanas, editor, novo treino, importar, envio, Pix
 web/assistente.js     chat do assistente: propõe mudanças, você aplica ou desfaz
-web/registros.js      peso (e, depois, nutrição): um registro por item no IndexedDB, com junção entre aparelhos
+web/registros.js      peso e nutrição: um registro por item no IndexedDB, com junção entre aparelhos
 web/peso.js           tela de peso: tendência, ritmo, gráfico, CSV
+web/alimentos.js      contas da nutrição, busca na tabela e no Open Food Facts
+web/nutricao.js       tela do diário: refeições, metas, meus alimentos
 web/nuvem.js          nuvem: código → id + chave, plano e registros cifrados no Worker, conflitos
 manifest.webmanifest  nome e ícones do app instalado
 sw.js                 abre sem internet (a rede sempre vem primeiro)
@@ -325,13 +356,15 @@ web/builder.js        linhas da planilha → JSON do Garmin (nomes, passos, data
 web/pdf-plano.js      leitura do PDF do Time Híbrido (pdf.js, no navegador)
 web/depara.js         De-para padrão exercício → catálogo do Garmin
 web/style.css         visual
-web/teste.js          conferência do montador, do envio, da nuvem, dos registros e do peso: node web/teste.js
+web/teste.js          conferência do montador, do envio, da nuvem, dos registros, do peso e da nutrição: node web/teste.js
 extensao/uploader.js  envio que roda na aba do Garmin (extensão e script de colar)
 extensao/background.js  abre a aba do Garmin e roda o envio nela
 extensao/ponte.js     liga a página do Body+ à extensão
 extensao/garmin.js    guarda o token da sessão desde o carregamento da aba
 data/treinos.xlsx     seus treinos (abas Cardio, Musculação, De-para)
 data/garmin_exercises.json  catálogo de exercícios do Garmin
+data/alimentos.json   tabela de alimentos, gerada por data/montar-alimentos.mjs
+data/alimentos-extras.json  o que a TACO não tem e as medidas caseiras (edite aqui e gere de novo)
 ```
 
 - A página não fala com o Garmin (outro domínio). O envio roda na aba do
@@ -355,6 +388,12 @@ data/garmin_exercises.json  catálogo de exercícios do Garmin
   dizem isso na observação.
 - O repositório é público, então `data/treinos.xlsx` também é (qualquer um
   pode baixar o arquivo). O Pages só não o abre sozinho.
+- Alimentos: TACO, 4ª edição (NEPA/Unicamp), pela transcrição
+  [tabela_taco](https://github.com/marcelosanto/tabela_taco) (MIT); USDA FoodData
+  Central (domínio público); medidas caseiras do IBGE (POF 2008-2009) e de um
+  manual da UFSC. Os industrializados vêm do Open Food Facts, sob a
+  [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/), e não
+  são gravados no repositório.
 - O envio usa a sessão de quem está logado no navegador: outras pessoas podem
   usar com a conta Garmin delas. É um caminho não oficial (a mesma comunicação
   interna do site do Garmin Connect, não uma API pública): pode quebrar se a

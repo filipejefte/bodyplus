@@ -34,6 +34,7 @@
     <h1 class="marca">Body<svg class="mais" viewBox="0 0 40 40" aria-hidden="true"><path d="M14 0h12v14h14v12H26v14H14V26H0V14h14z"/></svg><span class="sr">+</span></h1>
     <nav class="segmentado" id="areas" aria-label="Áreas do Body+">
       <a href="#treinos" class="ativo" aria-current="page">Treinos</a>
+      <a href="#nutricao">Nutrição</a>
       <a href="#peso">Peso</a>
     </nav>
     <p class="fonte" id="fonte" data-area="treinos" aria-live="polite"></p>
@@ -204,6 +205,28 @@
     </section>
   </main>
 
+  <main class="nutri" data-area="nutricao" hidden aria-labelledby="nutri-titulo">
+    <h2 class="sr" id="nutri-titulo">Nutrição</h2>
+    <p class="renome" id="nutri-sem-guardar" hidden>Este navegador não deixou guardar dados (janela anônima, por exemplo): não dá para salvar o diário aqui.</p>
+    <div class="nutri-dia">
+      <button class="btn-icone" type="button" id="nutri-antes" aria-label="Dia anterior"><svg class="ic" aria-hidden="true"><use href="#i-anterior"/></svg></button>
+      <label class="nutri-data"><span id="nutri-dia-nome" aria-live="polite"></span><svg class="ic" aria-hidden="true"><use href="#i-calendario"/></svg><input type="date" id="nutri-data" aria-label="Escolher o dia"></label>
+      <button class="btn-icone" type="button" id="nutri-depois" aria-label="Próximo dia"><svg class="ic" aria-hidden="true"><use href="#i-proximo"/></svg></button>
+      <button class="btn-mini" type="button" id="nutri-hoje" hidden>Ir para hoje</button>
+    </div>
+    <section class="nutri-resumo peso-cartao" aria-label="Resumo do dia">
+      <p class="nutri-conta"><span id="nutri-rotulo"></span><b id="nutri-kcal"></b><small id="nutri-de"></small></p>
+      <div class="nutri-macros" id="nutri-macros"></div>
+      <p class="nota" id="nutri-incompleto"></p>
+      <details class="nutri-mais">
+        <summary><span>Mais nutrientes</span><svg class="ic seta" aria-hidden="true"><use href="#i-seta-baixo"/></svg></summary>
+        <dl id="nutri-outros"></dl>
+      </details>
+      <button class="btn btn-claro btn-cheio" type="button" id="nutri-metas" aria-haspopup="dialog">Metas e refeições</button>
+    </section>
+    <div class="nutri-refeicoes" id="nutri-refeicoes"></div>
+  </main>
+
   <button class="fab" data-area="treinos" id="btn-ia" aria-haspopup="dialog" title="Peça em texto o que quer mudar nos treinos"><svg class="ic" aria-hidden="true"><use href="#i-conversa"/></svg><span>Assistente</span></button>
 
   <aside class="gaveta" id="gaveta" hidden aria-modal="true" role="dialog" aria-labelledby="gaveta-titulo">
@@ -312,7 +335,7 @@
       <button class="btn btn-claro" id="nuvem-voltar">Voltar para ele</button>
     </div>
     <div id="nuvem-desligada">
-      <p>Seus treinos e pesagens ficam guardados na nuvem e abrem iguais no celular ou em outro computador. Cada mudança é salva sozinha.</p>
+      <p>Seus treinos, pesagens e diário de nutrição ficam guardados na nuvem e abrem iguais no celular ou em outro computador. Cada mudança é salva sozinha.</p>
       <p class="nota">Tudo sai deste aparelho já cifrado, com uma chave que só existe no seu código: nem o Body+ consegue ler.</p>
       <div class="dialogo-rodape nuvem-ativar"><button class="btn btn-primario" id="nuvem-ativar">Ativar neste aparelho</button></div>
       <form class="nuvem-entrar" id="nuvem-entrar">
@@ -331,7 +354,7 @@
         <div><span class="pix-rotulo">Seu código</span><b class="pix-valor" id="nuvem-cod"></b></div>
         <button class="btn btn-claro" id="nuvem-copiar-cod">Copiar código</button>
       </div>
-      <p class="nota">Guarde o código: sem ele não há como recuperar nada. Quem tiver o link ou o código abre e muda os seus treinos e pesagens — mande só para você mesmo.</p>
+      <p class="nota">Guarde o código: sem ele não há como recuperar nada. Quem tiver o link ou o código abre e muda tudo o que é seu aqui — mande só para você mesmo.</p>
       <div class="dialogo-rodape"><button class="btn btn-claro btn-perigo" id="nuvem-apagar">Apagar da nuvem</button><button class="btn btn-claro" id="nuvem-desligar">Desligar neste aparelho</button></div>
     </div>
   </dialog>
@@ -367,6 +390,163 @@
     </div>
   </dialog>
 
+  <dialog class="dialogo comida" id="comida" aria-labelledby="comida-titulo">
+    <form method="dialog" class="dialogo-fechar"><button class="btn-x" aria-label="Fechar"><svg class="ic" aria-hidden="true"><use href="#i-fechar"/></svg></button></form>
+    <button class="btn-mini comida-voltar" type="button" id="comida-voltar" hidden><svg class="ic ic-mini" aria-hidden="true"><use href="#i-anterior"/></svg>Voltar</button>
+    <h2 id="comida-titulo" tabindex="-1"></h2>
+
+    <div data-passo="lista">
+      <label class="campo comida-busca"><span class="sr">Buscar alimento</span><input type="search" id="comida-busca" placeholder="Buscar alimento" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search"></label>
+      <div class="segmentado" id="comida-abas" role="group" aria-label="O que mostrar">
+        <button type="button" data-aba="recentes">Recentes</button>
+        <button type="button" data-aba="refeicoes">Refeições</button>
+        <button type="button" data-aba="meus">Meus alimentos</button>
+      </div>
+      <p class="nota" id="comida-nota" aria-live="polite"></p>
+      <p class="sr" id="comida-conta" role="status"></p>
+      <ul class="comida-lista" id="comida-lista"></ul>
+      <div id="comida-off" hidden>
+        <button class="btn btn-claro btn-cheio" type="button" id="comida-off-buscar">Buscar industrializados</button>
+        <p class="nota">Procura no <a href="https://br.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, base aberta feita por voluntários (licença ODbL). O texto da busca e o código do produto que você abrir vão para lá.</p>
+      </div>
+      <div class="comida-pe">
+        <button class="btn-mini" type="button" id="comida-rapida">Adição rápida</button>
+        <button class="btn-mini" type="button" id="comida-criar">Criar alimento</button>
+        <button class="btn btn-primario" type="button" id="comida-pronto" hidden></button>
+      </div>
+    </div>
+
+    <form data-passo="quantidade" id="qtd-form" novalidate hidden>
+      <p class="nota" id="qtd-fonte"></p>
+      <div class="qtd-grade">
+        <label class="campo"><span>Quantidade</span><input id="qtd-n" inputmode="decimal" autocomplete="off" aria-describedby="qtd-erro"></label>
+        <label class="campo"><span>Medida</span><select id="qtd-medida"></select></label>
+      </div>
+      <div class="qtd-grade" id="qtd-nova" hidden>
+        <label class="campo"><span>Nome da medida</span><input id="qtd-nova-nome" maxlength="40" autocomplete="off" placeholder="unidade, fatia, concha"></label>
+        <label class="campo"><span>Quanto pesa</span><span class="com-sufixo"><input id="qtd-nova-g" inputmode="decimal" autocomplete="off"><i id="qtd-nova-base">g</i></span></label>
+      </div>
+      <label class="campo"><span>Refeição</span><select id="qtd-refeicao"></select></label>
+      <p class="peso-erro" id="qtd-erro" role="alert"></p>
+      <dl class="qtd-previa" id="qtd-previa"></dl>
+      <p class="aviso-txt" id="qtd-aviso" hidden></p>
+      <div class="dialogo-rodape">
+        <button class="btn btn-claro" type="button" id="qtd-editar">Editar alimento</button>
+        <button class="btn btn-claro btn-perigo" type="button" id="qtd-apagar">Tirar do diário</button>
+        <button class="btn btn-primario" id="qtd-salvar"></button>
+      </div>
+    </form>
+
+    <form data-passo="rapida" id="rapida-form" novalidate hidden>
+      <p class="dica">Só os números, sem escolher um alimento. O que ficar vazio conta como desconhecido.</p>
+      <label class="campo"><span>Nome <small>(opcional)</small></span><input id="rapida-nome" maxlength="80" autocomplete="off" placeholder="Adição rápida"></label>
+      <div class="form-grade" id="rapida-campos"></div>
+      <label class="campo"><span>Refeição</span><select id="rapida-refeicao"></select></label>
+      <p class="peso-erro" id="rapida-erro" role="alert"></p>
+      <div class="dialogo-rodape">
+        <button class="btn btn-claro btn-perigo" type="button" id="rapida-apagar">Tirar do diário</button>
+        <button class="btn btn-primario" id="rapida-salvar"></button>
+      </div>
+    </form>
+
+    <form data-passo="criar" id="criar-form" novalidate hidden>
+      <p class="dica">Copie do rótulo: a quantidade da porção e os valores dela.</p>
+      <div class="qtd-grade">
+        <label class="campo"><span>Nome</span><input id="criar-nome" maxlength="90" autocomplete="off"></label>
+        <label class="campo"><span>Marca <small>(opcional)</small></span><input id="criar-marca" maxlength="60" autocomplete="off"></label>
+        <label class="campo"><span>Porção do rótulo</span><input id="criar-porcao" inputmode="decimal" autocomplete="off"></label>
+        <label class="campo"><span>Em</span><select id="criar-base"><option value="g">gramas (g)</option><option value="ml">mililitros (ml)</option></select></label>
+      </div>
+      <div class="form-grade" id="criar-campos"></div>
+      <label class="campo"><span>Essa porção equivale a <small>(opcional)</small></span><input id="criar-medida" maxlength="40" autocomplete="off" placeholder="1 unidade, 1 pote, 2 fatias"></label>
+      <p class="peso-erro" id="criar-erro" role="alert"></p>
+      <div class="dialogo-rodape">
+        <button class="btn btn-claro btn-perigo" type="button" id="criar-apagar">Apagar alimento</button>
+        <button class="btn btn-primario">Salvar alimento</button>
+      </div>
+    </form>
+
+    <div data-passo="refeicao" hidden>
+      <ul class="comida-lista" id="refeicao-itens"></ul>
+      <p class="nota">Para mudar os itens: adicione ao diário, ajuste lá e salve de novo com o mesmo nome.</p>
+      <div class="dialogo-rodape">
+        <button class="btn btn-claro btn-perigo" type="button" id="refeicao-apagar">Apagar refeição</button>
+        <button class="btn btn-primario" type="button" id="refeicao-adicionar"></button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="dialogo" id="copiar" aria-labelledby="copiar-titulo">
+    <h2 id="copiar-titulo"></h2>
+    <form id="copiar-form" novalidate>
+      <div class="qtd-grade">
+        <label class="campo"><span>Do dia</span><input type="date" id="copiar-data"></label>
+        <label class="campo"><span>Refeição</span><select id="copiar-refeicao"></select></label>
+      </div>
+      <p class="nota" id="copiar-previa" aria-live="polite"></p>
+      <div class="dialogo-rodape">
+        <button class="btn btn-claro" type="button" data-cancelar>Cancelar</button>
+        <button class="btn btn-primario" id="copiar-ok">Copiar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialogo" id="guardar-refeicao" aria-labelledby="guardar-titulo">
+    <h2 id="guardar-titulo">Salvar como refeição</h2>
+    <form id="guardar-form" novalidate>
+      <p class="dica" id="guardar-dica"></p>
+      <label class="campo"><span>Nome</span><input id="guardar-nome" maxlength="60" autocomplete="off" placeholder="Marmita de frango"></label>
+      <p class="peso-erro" id="guardar-erro" role="alert"></p>
+      <div class="dialogo-rodape">
+        <button class="btn btn-claro" type="button" data-cancelar>Cancelar</button>
+        <button class="btn btn-primario">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialogo" id="metas" aria-labelledby="metas-titulo">
+    <form method="dialog" class="dialogo-fechar"><button class="btn-x" aria-label="Fechar"><svg class="ic" aria-hidden="true"><use href="#i-fechar"/></svg></button></form>
+    <h2 id="metas-titulo">Metas e refeições</h2>
+    <form id="metas-form" novalidate>
+      <div class="qtd-grade">
+        <label class="campo"><span>Calorias por dia</span><span class="com-sufixo"><input id="meta-kcal" inputmode="decimal" autocomplete="off"><i>kcal</i></span></label>
+        <label class="campo"><span>Proteínas <small id="meta-proteina-pct"></small></span><span class="com-sufixo"><input id="meta-proteina" inputmode="decimal" autocomplete="off"><i>g</i></span></label>
+        <label class="campo"><span>Carboidratos <small id="meta-carbo-pct"></small></span><span class="com-sufixo"><input id="meta-carbo" inputmode="decimal" autocomplete="off"><i>g</i></span></label>
+        <label class="campo"><span>Gorduras <small id="meta-gordura-pct"></small></span><span class="com-sufixo"><input id="meta-gordura" inputmode="decimal" autocomplete="off"><i>g</i></span></label>
+      </div>
+      <p class="nota" id="meta-soma"></p>
+      <p class="aviso-txt" id="meta-piso" hidden></p>
+
+      <details class="nutri-mais" id="calculo">
+        <summary><span>Calcular uma sugestão</span><svg class="ic seta" aria-hidden="true"><use href="#i-seta-baixo"/></svg></summary>
+        <div class="qtd-grade">
+          <label class="campo"><span>Sexo <small>(muda a fórmula)</small></span><select id="calc-sexo"><option value="">Escolha</option><option value="f">Feminino</option><option value="m">Masculino</option></select></label>
+          <label class="campo"><span>Nascimento</span><input type="date" id="calc-nascimento"></label>
+          <label class="campo"><span>Altura</span><span class="com-sufixo"><input id="calc-altura" inputmode="numeric" autocomplete="off"><i>cm</i></span></label>
+          <label class="campo"><span>Peso atual</span><span class="com-sufixo"><input id="calc-kg" inputmode="decimal" autocomplete="off"><i>kg</i></span></label>
+          <label class="campo campo-largo"><span>Atividade <small>(contando os treinos)</small></span><select id="calc-atividade"></select></label>
+          <label class="campo campo-largo"><span>Objetivo</span><select id="calc-ritmo">
+            <option value="-0.75">Perder 0,75 kg por semana</option><option value="-0.5">Perder 0,5 kg por semana</option><option value="-0.25">Perder 0,25 kg por semana</option>
+            <option value="0" selected>Manter o peso</option><option value="0.25">Ganhar 0,25 kg por semana</option></select></label>
+        </div>
+        <p class="peso-erro" id="calc-erro" role="alert"></p>
+        <p id="calc-resultado" tabindex="-1" hidden></p>
+        <button class="btn btn-claro btn-cheio" type="button" id="calc-ok">Calcular e preencher</button>
+        <p class="nota" id="calc-nota"></p>
+      </details>
+
+      <details class="nutri-mais">
+        <summary><span>Nomes das refeições</span><svg class="ic seta" aria-hidden="true"><use href="#i-seta-baixo"/></svg></summary>
+        <div class="qtd-grade" id="nomes-refeicoes"></div>
+        <p class="nota">Até seis. Em branco, a refeição some (os itens que já estão nela continuam aparecendo).</p>
+      </details>
+
+      <p class="peso-erro" id="metas-erro" role="alert"></p>
+      <p class="nota">A meta vale de hoje em diante; os dias anteriores ficam com a que tinham.</p>
+      <div class="dialogo-rodape"><button class="btn btn-primario">Salvar</button></div>
+    </form>
+  </dialog>
+
   <dialog class="dialogo" id="nuvem-conflito" aria-labelledby="nuvem-conflito-titulo">
     <h2 id="nuvem-conflito-titulo">Qual versão manter?</h2>
     <p>Este aparelho tem mudanças que ainda não foram para a nuvem, e outro aparelho salvou uma versão mais nova nesse meio-tempo.</p>
@@ -390,6 +570,8 @@
   <script src="web/assistente.js"></script>
   <script src="web/registros.js"></script>
   <script src="web/peso.js"></script>
+  <script src="web/alimentos.js"></script>
+  <script src="web/nutricao.js"></script>
   <script src="web/nuvem.js"></script>
   <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
 </body>

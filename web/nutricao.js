@@ -1,0 +1,692 @@
+/**
+ * Body+ · nutrição
+ * ================
+ * O diário: o que foi comido em cada refeição do dia, contra a meta. Registros usados:
+ *   diario    {data, refeicao: 'r1'…'r6', alimento, nome, marca, base, qtd, medida, g, por100}   ou, na adição rápida, {nutri}
+ *   alimento  o que a pessoa criou, ou trouxe do Open Food Facts     medidas   {alimento, nome, g}: medida própria num alimento da tabela
+ *   refeicao  {nome, itens}: a marmita de sempre                     meta      {desde, kcal, proteina, carbo, gordura}
+ *   corpo     dados do cálculo da meta                               refeicoes os nomes das seis refeições
+ * O item guarda uma cópia dos valores: corrigir um alimento não muda os dias que já passaram.
+ */
+(function () {
+  'use strict';
+  const A = window.BodyApp, R = window.BodyRegistros, C = window.BodyAlimentos;
+  const $ = (s) => document.querySelector(s);
+  const MACROS = ['proteina', 'carbo', 'gordura'];
+  const NOMES_PADRAO = ['Café da manhã', 'Almoço', 'Jantar', 'Lanches', '', ''];
+  const SLOTS = ['r1', 'r2', 'r3', 'r4', 'r5', 'r6'];
+  const FONTE = { taco: 'TACO', usda: 'USDA', off: 'Open Food Facts', meu: 'Meu alimento' };
+  const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  const PRINCIPAIS = C.NUTRIENTES.slice(0, 4), OUTROS = C.NUTRIENTES.slice(4);
+
+  const hoje = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+  const UI = { data: hoje(), seguirHoje: true, refeicao: 'r1', aba: 'recentes', passo: 'lista', postos: 0, off: null, vezOff: 0 };
+  let tabela = [], porId = new Map(), erroTabela = '';
+
+  // ------------------------------------------------------------------ utilidades
+  const el = (tag, attrs, ...filhos) => {
+    const e = document.createElement(tag);
+    Object.entries(attrs || {}).forEach(([k, v]) => { if (v !== false && v !== undefined) e.setAttribute(k, v === true ? '' : v); });
+    e.append(...filhos);
+    return e;
+  };
+  const icone = (id) => { const t = document.createElement('template'); t.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#${id}"/></svg>`; return t.content.firstChild; };
+  const num = (v, casas = 1) => v.toLocaleString('pt-BR', { maximumFractionDigits: casas });
+  const kcal = (v) => num(Math.round(v), 0);
+  const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+  const br = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+  const nomeDoDia = (iso) => {
+    const n = C.dia(iso) - C.dia(hoje()), sem = DIAS[new Date(C.dia(iso) * 864e5).getUTCDay()];
+    return `${n === 0 ? 'Hoje' : n === -1 ? 'Ontem' : n === 1 ? 'Amanhã' : sem[0].toUpperCase() + sem.slice(1)}, ${iso.slice(8, 10)}/${iso.slice(5, 7)}${iso.slice(0, 4) === hoje().slice(0, 4) ? '' : '/' + iso.slice(0, 4)}`;
+  };
+  const falhou = (e) => A.toast('Não consegui guardar: ' + e.message + '.', 5000);
+  const campoNum = (id) => { const e = $(id), txt = e.value.trim(), v = C.lerNum(txt); return { txt, v, ruim: txt !== '' && v === null }; };
+
+  // ------------------------------------------------------------------ dados
+  const nomes = () => { const r = R.um('refeicoes'); return SLOTS.map((_, i) => (r && r.nomes ? r.nomes[i] || '' : NOMES_PADRAO[i])); };
+  const nomeRef = (slot) => nomes()[SLOTS.indexOf(slot)] || 'Refeição ' + (SLOTS.indexOf(slot) + 1);
+  const doDia = (data) => R.lista('diario').filter((i) => i.data === data).sort((a, b) => ((a.criado || '') < (b.criado || '') ? -1 : 1));
+  const meta = (data) => C.metaDoDia(R.lista('meta'), data);
+  let medidasPor = null;                       // refeito a cada mudança nos registros
+  function medidasDe(id) {
+    if (!medidasPor) { medidasPor = new Map(); for (const m of R.lista('medidas')) medidasPor.set(m.alimento, [...(medidasPor.get(m.alimento) || []), { nome: m.nome, g: m.g }]); }
+    return medidasPor.get(id) || [];
+  }
+  /** Alimento atual pelo id, com as medidas que a pessoa criou para os da tabela. */
+  function alimento(id) {
+    const a = porId.get(id) || R.um(id);
+    if (!a || !a.por100) return null;
+    const minhas = medidasDe(id);
+    return minhas.length ? { ...a, medidas: [...(a.medidas || []).filter((x) => !minhas.some((y) => y.nome === x.nome)), ...minhas] } : a;
+  }
+  /** O alimento por trás de um item: o atual, ou a cópia do item se ele foi apagado (ou a tabela não carregou). */
+  const alimentoDo = (item) => alimento(item.alimento) || { id: item.alimento, nome: item.nome, marca: item.marca || '', fonte: item.fonte, base: item.base || 'g', por100: item.por100,
+    medidas: item.medida && item.qtd ? [{ nome: item.medida, g: item.g / item.qtd }] : [] };
+  const itemDe = (a, qtd, medida) => ({ alimento: a.id, nome: a.nome, marca: a.marca || '', fonte: a.fonte, base: a.base, qtd, medida: medida ? medida.nome : '', g: C.arred(qtd * (medida ? medida.g : 1), 3), por100: a.por100 });
+  const quanto = (i) => (!C.ehNum(i.g) ? '' : i.medida ? `${num(i.qtd, 2)}${i.qtd === 1 ? '' : ' ×'} ${i.medida} (${num(i.g)} ${i.base || 'g'})` : `${num(i.g)} ${i.base || 'g'}`);
+  const kcalDe = (itens) => C.somar(itens).kcal.v;
+  let ordem = 0;
+  /** Item → registro novo no diário. `criado` mantém a ordem em que foram postos. */
+  const registro = (item, data, refeicao) => {
+    const { id, tipo, alterado, criado, ...resto } = item;
+    return { ...resto, id: `diario:${data}:${A.novoId()}${(ordem += 1).toString(36)}`, tipo: 'diario', data, refeicao, criado: new Date().toISOString() + String(ordem).padStart(4, '0') };
+  };
+  /** Quantidade sugerida: a última usada deste alimento, senão uma medida caseira, senão 100. */
+  function sugestao(a, ultimo) {
+    if (ultimo && C.ehNum(ultimo.g) && ultimo.qtd) {
+      if (!ultimo.medida) return { qtd: ultimo.g, medida: null };
+      const m = (a.medidas || []).find((x) => x.nome === ultimo.medida);
+      return m ? { qtd: ultimo.qtd, medida: m } : { qtd: ultimo.g, medida: null };
+    }
+    return a.medidas && a.medidas.length ? { qtd: 1, medida: a.medidas[0] } : { qtd: 100, medida: null };
+  }
+  const ultimoUso = () => { const m = new Map(); for (const i of C.recentes(R.lista('diario'), '', hoje(), 1e6)) m.set(i.alimento, i); return m; };
+
+  async function carregarTabela() {
+    if (tabela.length) return;
+    try { tabela = await C.tabela(); porId = new Map(tabela.map((a) => [a.id, a])); erroTabela = ''; }
+    catch (e) { erroTabela = 'Não consegui carregar a tabela de alimentos. Confira a conexão e abra de novo.'; }
+  }
+
+  // ------------------------------------------------------------------ o dia
+  function render() {
+    if (UI.seguirHoje && UI.data !== hoje() && !document.querySelector('dialog[open]')) UI.data = hoje();   // virou o dia: não troca no meio de um uso
+    const itens = doDia(UI.data);
+    $('#nutri-dia-nome').textContent = nomeDoDia(UI.data);
+    $('#nutri-data').value = UI.data;
+    $('#nutri-hoje').hidden = UI.data === hoje();
+    renderResumo(itens);
+    renderRefeicoes(itens);
+  }
+
+  function renderResumo(itens) {
+    const s = C.somar(itens), m = meta(UI.data), comi = Math.round(s.kcal.v);
+    const resta = m ? Math.round(m.kcal) - comi : 0;
+    $('#nutri-rotulo').textContent = !m ? 'Consumidas' : resta >= 0 ? 'Restam' : 'Passou';
+    $('#nutri-kcal').textContent = kcal(m ? Math.abs(resta) : comi);
+    $('#nutri-de').textContent = m ? `kcal (${kcal(comi)} de ${kcal(m.kcal)})` : 'kcal, sem meta para este dia';
+    $('#nutri-macros').replaceChildren(...MACROS.map((k) => {
+      const [, nome] = C.NUTRIENTES.find((n) => n[0] === k), v = s[k].v, alvo = m && m[k];
+      const linha = el('div', { class: 'macro' }, el('span', {}, nome), el('b', {}, alvo ? `${num(v, 0)} de ${num(alvo, 0)} g` : `${num(v, 0)} g`));
+      if (alvo) {
+        const barra = el('i', { class: 'macro-barra', 'aria-hidden': 'true' }, el('i'));
+        barra.firstChild.style.width = Math.min(100, v / alvo * 100) + '%';
+        linha.append(barra);
+        if (v > alvo * 1.005 && Math.round(v) > Math.round(alvo)) linha.append(el('small', {}, `${num(Math.round(v) - Math.round(alvo), 0)} g acima`));
+      }
+      return linha;
+    }));
+    const n = itens.filter((i) => { const v = C.nutriDe(i); return MACROS.some((k) => !C.ehNum(v[k])); }).length;
+    $('#nutri-incompleto').textContent = n ? `Os macros podem ser maiores: ${plural(n, 'item não diz', 'itens não dizem')} todos os valores.` : '';
+    $('#nutri-outros').replaceChildren(...OUTROS.map(([k, nome, un, casas]) => {
+      const { v, faltam } = s[k], semNada = faltam > 0 && !v;
+      const dd = el('dd', {}, semNada ? '–' : `${num(v, casas)} ${un}`);
+      if (faltam) dd.append(el('small', {}, `${semNada ? '' : 'ou mais '}(${plural(faltam, 'item', 'itens')} sem o dado)`));
+      return el('div', {}, el('dt', {}, nome), dd);
+    }));
+  }
+
+  function renderRefeicoes(itens) {
+    const ns = nomes(), aberto = document.activeElement && document.activeElement.closest && document.activeElement.closest('[data-item]');
+    const foco = aberto && aberto.dataset.item;
+    $('#nutri-refeicoes').replaceChildren(...SLOTS.filter((slot, i) => ns[i] || itens.some((x) => x.refeicao === slot)).map((slot) => {
+      const meus = itens.filter((x) => x.refeicao === slot), s = C.somar(meus);
+      const topo = el('header', {}, el('h3', {}, nomeRef(slot)));
+      if (meus.length) topo.append(el('p', {}, el('b', {}, kcal(s.kcal.v) + ' kcal'), el('small', {}, `P ${num(s.proteina.v, 0)} · C ${num(s.carbo.v, 0)} · G ${num(s.gordura.v, 0)}`)));
+      const lista = el('ul', {}, ...meus.map((i) => el('li', {}, el('button', { type: 'button', class: 'nutri-item', 'data-item': i.id },
+        el('span', {}, i.nome, el('small', {}, [quanto(i), i.marca].filter(Boolean).join(' · ') || (i.nome === 'Adição rápida' ? '' : 'adição rápida'))), el('b', {}, kcal(C.nutriDe(i).kcal || 0))))));
+      const menu = el('details', { class: 'menu' }, el('summary', { class: 'btn btn-claro btn-icone', 'aria-label': `Mais opções de ${nomeRef(slot)}` }, icone('i-mais-opcoes')),
+        el('div', { class: 'menu-itens' }, el('button', { type: 'button', 'data-copiar': slot }, 'Copiar de outro dia…'),
+          ...(meus.length ? [el('button', { type: 'button', 'data-guardar': slot }, 'Salvar como refeição…')] : [])));
+      menu.querySelector('svg').classList.add('ic-cheio');
+      return el('section', { class: 'nutri-ref peso-cartao', 'aria-label': nomeRef(slot) }, topo, ...(meus.length ? [lista] : []),
+        el('footer', {}, el('button', { type: 'button', class: 'btn btn-claro', 'data-adicionar': slot, 'aria-label': `Adicionar em ${nomeRef(slot)}` }, '+ Adicionar'), menu));
+    }));
+    if (foco) { const b = document.querySelector(`[data-item="${CSS.escape(foco)}"]`); if (b) b.focus(); }
+  }
+
+  function irPara(data) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return;
+    UI.data = data; UI.seguirHoje = data === hoje();
+    render();
+  }
+
+  // ------------------------------------------------------------------ janela de adicionar
+  const dlg = $('#comida');
+  function passo(nome, titulo) {
+    UI.passo = nome;
+    dlg.querySelectorAll('[data-passo]').forEach((p) => { p.hidden = p.dataset.passo !== nome; });
+    $('#comida-titulo').textContent = titulo;
+    $('#comida-voltar').hidden = nome === 'lista' || !!UI.editando;
+    dlg.scrollTop = 0;
+    if (dlg.open) $('#comida-titulo').focus();
+  }
+  const abrirDlg = (d) => { if (!d.open) d.showModal(); };
+  const voltarLista = () => { passo('lista', 'Adicionar em ' + nomeRef(UI.refeicao)); renderLista(); };
+
+  async function abrirAdicionar(slot) {
+    UI.vezOff += 1;                            // uma ficha pedida antes não abre por cima desta janela
+    Object.assign(UI, { refeicao: slot, editando: null, postos: 0, off: null, aba: 'recentes' });
+    $('#comida-busca').value = '';
+    // primeira vez, sem nada para repetir: o cursor já vai para a busca
+    voltarLista(); abrirDlg(dlg);
+    if (!R.lista('diario').length && !R.lista('refeicao').length) $('#comida-busca').focus();
+    await carregarTabela();
+    if (dlg.open && UI.passo === 'lista') renderLista();
+  }
+
+  const meusAlimentos = () => R.lista('alimento').sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const refeicoesSalvas = () => R.lista('refeicao').sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+
+  /** Uma linha da lista: tocar no nome abre a quantidade; o + adiciona direto com a última quantidade. */
+  function linhaAlimento(a, ultimo) {
+    const s = sugestao(a, ultimo), item = itemDe(a, s.qtd, s.medida);
+    const abre = el('button', { type: 'button', class: 'comida-nome' }, el('span', {}, a.nome, el('small', {}, [a.marca, FONTE[a.fonte]].filter(Boolean).join(' · '))),
+      el('span', { class: 'comida-kcal' }, el('b', {}, kcal(C.nutriDe(item).kcal || 0)), el('small', {}, quanto(item))));
+    // industrializado que ainda não é "meu alimento": primeiro a ficha na tela, para comparar com o rótulo
+    const novo = a.fonte === 'off' && a.codigo && !R.um(a.id);
+    const mais = el('button', { type: 'button', class: 'btn-icone comida-mais', 'aria-label': novo ? `Ver ${a.nome}` : `Adicionar ${quanto(item)} de ${a.nome}` }, '+');
+    abre.addEventListener('click', () => (novo ? abrirFicha(a, mais) : abrirQuantidade(a, ultimo)));
+    mais.addEventListener('click', () => (novo ? abrirFicha(a, mais) : por(mais, [item], a)));
+    return el('li', {}, abre, mais);
+  }
+  function linhaRefeicao(r) {
+    const itens = atualizados(r.itens), abre = el('button', { type: 'button', class: 'comida-nome' }, el('span', {}, r.nome, el('small', {}, `Refeição salva · ${plural(itens.length, 'item', 'itens')}`)),
+      el('span', { class: 'comida-kcal' }, el('b', {}, kcal(kcalDe(itens)))));
+    const mais = el('button', { type: 'button', class: 'btn-icone comida-mais', 'aria-label': `Adicionar ${r.nome}` }, '+');
+    abre.addEventListener('click', () => abrirRefeicao(r));
+    mais.addEventListener('click', () => por(mais, itens));
+    return el('li', {}, abre, mais);
+  }
+  /** Itens de uma refeição salva com os valores de hoje de cada alimento (a cópia só vale se o alimento sumiu). */
+  const atualizados = (itens) => itens.map((i) => { const a = i.alimento && alimento(i.alimento); return a && C.ehNum(i.g) ? { ...i, nome: a.nome, marca: a.marca || '', por100: a.por100 } : i; });
+
+  function renderLista() {
+    const txt = $('#comida-busca').value.trim(), buscando = C.semAcento(txt).length >= 2, usos = ultimoUso();
+    $('#comida-abas').hidden = buscando;
+    $('#comida-off').hidden = !buscando;
+    dlg.querySelectorAll('[data-aba]').forEach((b) => { const on = b.dataset.aba === UI.aba; b.classList.toggle('ativo', on); b.setAttribute('aria-pressed', String(on)); });
+    let linhas = [], nota = '';
+    if (buscando) {
+      const quantas = new Map(); R.lista('diario').forEach((i) => quantas.set(i.alimento, (quantas.get(i.alimento) || 0) + 1));
+      const indice = [...R.lista('alimento').filter((a) => a.por100), ...tabela].map((a) => C.indexar(a));
+      const refs = C.buscar(refeicoesSalvas().map((r) => C.indexar(r)), txt), achados = C.buscar(indice, txt, quantas);
+      linhas = [...refs.map(linhaRefeicao), ...achados.map((a) => linhaAlimento(alimento(a.id) || a, usos.get(a.id)))];
+      if (UI.off && UI.off.txt === txt) {
+        const novos = UI.off.lista.filter((a) => !achados.some((b) => b.id === a.id));
+        linhas.push(...novos.map((a) => linhaAlimento(R.um(a.id) || a, usos.get(a.id))));
+        nota = UI.off.erro ? `Não consegui buscar os industrializados: ${UI.off.erro}.` : novos.length ? '' : 'O Open Food Facts não trouxe nada com esse nome. Crie pelo rótulo.';
+      }
+      nota = nota || erroTabela || (linhas.length ? '' : 'Nada com esse nome. Procure nos industrializados ou crie pelo rótulo.');
+    } else if (UI.aba === 'recentes') {
+      linhas = C.recentes(R.lista('diario'), UI.refeicao, hoje()).map((i) => linhaAlimento(alimentoDo(i), i));
+      nota = linhas.length ? '' : 'O que você usar aparece aqui, com a última quantidade. Comece pela busca.';
+    } else if (UI.aba === 'refeicoes') {
+      linhas = refeicoesSalvas().map(linhaRefeicao);
+      nota = linhas.length ? '' : 'Monte uma refeição no diário e use ⋯ → Salvar como refeição. Depois ela entra inteira com um toque.';
+    } else {
+      linhas = meusAlimentos().map((a) => linhaAlimento(a, usos.get(a.id)));
+      nota = linhas.length ? '' : 'Os alimentos que você criar, e os industrializados que usar, ficam aqui.';
+    }
+    $('#comida-nota').textContent = nota;
+    clearTimeout(UI.contar);                   // para o leitor de tela, quando a pessoa para de digitar
+    UI.contar = setTimeout(() => { $('#comida-conta').textContent = buscando && linhas.length ? plural(linhas.length, 'resultado', 'resultados') : ''; }, 600);
+    $('#comida-lista').replaceChildren(...linhas);
+    $('#comida-pronto').hidden = !UI.postos;
+    $('#comida-pronto').textContent = `Pronto (${UI.postos})`;
+  }
+
+  /** Grava no diário; um industrializado usado pela primeira vez vira também "meu alimento". */
+  async function guardarItens(itens, refeicao, a, comMedida) {
+    const novos = itens.map((i) => registro(i, UI.data, refeicao));
+    if (a && a.fonte === 'off' && a.codigo && !R.um(a.id)) novos.push({ ...a, tipo: 'alimento', semente: `2000-01-0${comMedida ? 2 : 1}T00:00:00.000Z` });
+    await R.salvar(...novos);
+    UI.postos += itens.length;
+  }
+  async function por(botao, itens, a) {
+    // aria-disabled em vez de disabled: o botão não perde o foco de quem usa o teclado
+    if (botao.hasAttribute('aria-disabled')) return;
+    botao.setAttribute('aria-disabled', 'true');
+    try {
+      await guardarItens(itens, UI.refeicao, a);
+      botao.textContent = '✓';
+      $('#comida-pronto').hidden = false; $('#comida-pronto').textContent = `Pronto (${UI.postos})`;
+      A.toast(itens.length === 1 ? `${itens[0].nome}: ${quanto(itens[0])}.` : `${itens.length} itens em ${nomeRef(UI.refeicao)}.`);
+      setTimeout(() => { botao.textContent = '+'; botao.removeAttribute('aria-disabled'); }, 900);
+    } catch (e) { botao.removeAttribute('aria-disabled'); falhou(e); }
+  }
+
+  async function abrirFicha(a, botao) {
+    const vez = (UI.vezOff += 1), ref = UI.refeicao, txt = $('#comida-busca').value;
+    botao.disabled = true; botao.textContent = '…';
+    const ficha = await C.fichaOff(a.codigo).catch(() => null);
+    botao.disabled = false; botao.textContent = '+';
+    if (vez === UI.vezOff && dlg.open && UI.passo === 'lista' && ref === UI.refeicao && txt === $('#comida-busca').value) {
+      abrirQuantidade(ficha || a);
+      if (!ficha) { $('#qtd-aviso').hidden = false; $('#qtd-aviso').textContent = 'Não consegui abrir a ficha atual: estes valores são da busca e podem estar errados. Compare com o rótulo antes de adicionar.'; }
+    }
+  }
+  async function buscarOff() {
+    const b = $('#comida-off-buscar'), txt = $('#comida-busca').value.trim();
+    b.disabled = true; b.textContent = 'Buscando…';
+    let r;
+    try { r = { txt, lista: await C.buscarOff(txt), erro: '' }; } catch (e) { r = { txt, lista: [], erro: e.message }; }
+    b.disabled = false; b.textContent = 'Buscar industrializados';
+    UI.off = r;
+    if (dlg.open && UI.passo === 'lista') renderLista();
+  }
+
+  const opcoesRefeicao = (sel, valor) => {
+    const ns = nomes();
+    sel.replaceChildren(...SLOTS.filter((s, i) => ns[i] || s === valor).map((s) => el('option', { value: s }, nomeRef(s))));
+    sel.value = valor;
+  };
+
+  // ------------------------------------------------------------------ quantidade
+  function abrirQuantidade(a, ultimo) {
+    UI.alimento = a;
+    const s = UI.editando ? { qtd: UI.editando.medida ? UI.editando.qtd : UI.editando.g, medida: UI.editando.medida ? { nome: UI.editando.medida } : null } : sugestao(a, ultimo);
+    montarMedidas(s.medida ? s.medida.nome : '');
+    $('#qtd-n').value = num(s.qtd, 3).replace(/\./g, '');
+    $('#qtd-nova-nome').value = ''; $('#qtd-nova-g').value = '';
+    $('#qtd-nova-base').textContent = a.base;
+    $('#qtd-erro').textContent = '';
+    $('#qtd-fonte').textContent = [a.marca, FONTE[a.fonte]].filter(Boolean).join(' · ');
+    opcoesRefeicao($('#qtd-refeicao'), UI.editando ? UI.editando.refeicao : UI.refeicao);
+    $('#qtd-apagar').hidden = !UI.editando;
+    $('#qtd-editar').hidden = !!UI.editando || !R.um(a.id);
+    $('#qtd-salvar').textContent = UI.editando ? 'Salvar' : 'Adicionar';
+    const ruim = C.estranho(a.por100), off = a.fonte === 'off';
+    $('#qtd-aviso').hidden = !ruim && !off;
+    $('#qtd-aviso').textContent = ruim ? 'As calorias desta ficha não batem com os macros. Confira no rótulo.' : off ? 'Ficha preenchida por voluntários: na primeira vez, compare com o rótulo.' : '';
+    passo('quantidade', a.nome);
+    previa();
+    abrirDlg(dlg);
+    $('#qtd-n').focus(); $('#qtd-n').select();
+  }
+  function montarMedidas(escolhida) {
+    const a = UI.alimento, sel = $('#qtd-medida');
+    sel.replaceChildren(el('option', { value: '' }, a.base === 'ml' ? 'ml' : 'gramas'),
+      ...(a.medidas || []).map((m, i) => el('option', { value: 'm' + i }, `${m.nome} (${num(m.g)} ${a.base})`)), el('option', { value: 'nova' }, 'Nova medida…'));
+    const i = (a.medidas || []).findIndex((m) => m.nome === escolhida);
+    sel.value = i >= 0 ? 'm' + i : '';
+    $('#qtd-nova').hidden = true;
+  }
+  /** O que está no formulário: {qtd, medida} ou {erro, campo}. */
+  function lerQuantidade() {
+    const q = C.lerNum($('#qtd-n').value), v = $('#qtd-medida').value, a = UI.alimento;
+    if (!q) return { erro: 'Digite uma quantidade maior que zero.', campo: '#qtd-n' };
+    let medida = null;
+    if (v === 'nova') {
+      const nome = $('#qtd-nova-nome').value.trim().replace(/^1\s+/, ''), g = C.lerNum($('#qtd-nova-g').value);
+      if (!nome) return { erro: 'Dê um nome para a medida.', campo: '#qtd-nova-nome' };
+      if (!g) return { erro: `Diga quanto pesa 1 ${nome}, em ${a.base}.`, campo: '#qtd-nova-g' };
+      medida = { nome, g, nova: true };
+    } else if (v) medida = a.medidas[Number(v.slice(1))];
+    if (q * (medida ? medida.g : 1) > 20000) return { erro: 'Essa quantidade passa de 20 kg. Confira o número e a medida.', campo: '#qtd-n' };
+    return { qtd: q, medida };
+  }
+  function previa() {
+    const l = lerQuantidade(), v = l.erro ? {} : C.nutriDe(itemDe(UI.alimento, l.qtd, l.medida));
+    $('#qtd-previa').replaceChildren(...PRINCIPAIS.map(([k, nome, un]) => el('div', {}, el('dt', {}, nome), el('dd', {}, C.ehNum(v[k]) ? `${num(v[k], k === 'kcal' ? 0 : 1)} ${un}` : '–'))));
+  }
+  async function salvarQuantidade() {
+    const l = lerQuantidade(), a = UI.alimento, erro = $('#qtd-erro');
+    erro.textContent = l.erro || '';
+    if (l.erro) { $(l.campo).focus(); return; }
+    const botao = $('#qtd-salvar'), refeicao = $('#qtd-refeicao').value;
+    botao.disabled = true;
+    try {
+      if (l.medida && l.medida.nova) await guardarMedida(a, { nome: l.medida.nome, g: l.medida.g });
+      const item = itemDe(a, l.qtd, l.medida);
+      if (UI.editando) {
+        const { id } = UI.editando, atual = R.um(id);
+        if (!atual) { A.toast('Este item foi apagado em outro aparelho.', 4000); dlg.close(); return; }
+        await R.salvar({ ...atual, ...item, refeicao });
+        dlg.close();
+        A.toast('Item atualizado.');
+      } else {
+        await guardarItens([item], refeicao, a, !!(l.medida && l.medida.nova));
+        A.toast(`${a.nome}: ${quanto(item)} em ${nomeRef(refeicao)}.`);
+        $('#comida-busca').value = '';
+        UI.surdoAte = Date.now() + 400;
+        voltarLista(); $('#comida-pronto').focus();
+      }
+    } catch (e) { falhou(e); } finally { botao.disabled = false; }
+  }
+  /** Medida nova: no alimento da pessoa vai junto dele; no da tabela, num registro à parte. */
+  async function guardarMedida(a, m) {
+    const junta = (lista) => [...(lista || []).filter((x) => x.nome !== m.nome), m], meu = R.um(a.id);
+    if (meu) await R.salvar({ ...meu, medidas: junta(meu.medidas) });
+    else if (/^(taco|usda):/.test(a.id)) await R.salvar({ id: `medidas:${a.id}:${C.semAcento(m.nome)}`, tipo: 'medidas', alimento: a.id, nome: m.nome, g: m.g });
+    else UI.alimento.medidas = junta(a.medidas);   // industrializado ainda não guardado: vai com ele
+  }
+
+  async function abrirItem(id) {
+    const vez = (UI.vezOff += 1);
+    if ((R.um(id) || {}).por100) await carregarTabela();   // as medidas vêm da tabela
+    if (vez !== UI.vezOff || location.hash !== '#nutricao' || document.querySelector('dialog[open]')) return;   // abriu outra coisa enquanto a tabela vinha
+    const item = R.um(id);
+    if (!item) return;
+    UI.editando = item;
+    UI.surdoAte = Date.now() + 400;            // o segundo toque de um toque duplo cairia em Tirar do diário
+    if (!C.ehNum(item.g) || !item.por100) { abrirRapida(item); return; }
+    // os valores são os da cópia do dia; do alimento atual vêm só as medidas
+    const atual = alimento(item.alimento), medidas = [...((atual && atual.medidas) || [])];
+    if (item.medida) {
+      const g = item.g / item.qtd, i = medidas.findIndex((m) => m.nome === item.medida);
+      if (i < 0) medidas.unshift({ nome: item.medida, g }); else medidas[i] = { nome: item.medida, g };
+    }
+    abrirQuantidade({ id: item.alimento, nome: item.nome, marca: item.marca, fonte: item.fonte, base: item.base || 'g', por100: item.por100, medidas });
+  }
+  async function tirarItem() {
+    if (Date.now() < (UI.surdoAte || 0)) return;
+    try { await R.apagar(UI.editando.id); dlg.close(); A.toast('Item tirado do diário.'); } catch (e) { falhou(e); }
+  }
+
+  // ------------------------------------------------------------------ adição rápida e criar alimento
+  const montarCampos = (caixa, prefixo, lista) => $(caixa).replaceChildren(...lista.map(([k, nome, un]) => el('label', { class: 'campo' }, el('span', {}, nome),
+    el('span', { class: 'com-sufixo' }, el('input', { id: prefixo + k, inputmode: 'decimal', autocomplete: 'off' }), el('i', {}, un)))));
+  /** Lê os campos de nutrientes; vazio fica de fora. */
+  function lerCampos(prefixo, lista) {
+    const v = {};
+    for (const [k, nome] of lista) {
+      const c = campoNum('#' + prefixo + k);
+      if (c.ruim) return { erro: `${nome}: digite um número, como 12,5.`, campo: '#' + prefixo + k };
+      if (c.v !== null) v[k] = c.v;
+    }
+    if (!C.ehNum(v.kcal)) return { erro: 'As calorias são obrigatórias.', campo: '#' + prefixo + 'kcal' };
+    return { v };
+  }
+  const paraCampo = (v) => (C.ehNum(v) ? num(v, 2).replace(/\./g, '') : '');
+
+  function abrirRapida(item) {
+    $('#rapida-nome').value = item ? item.nome : '';
+    PRINCIPAIS.forEach(([k]) => { $('#rapida-' + k).value = item ? paraCampo((item.nutri || {})[k]) : ''; });
+    opcoesRefeicao($('#rapida-refeicao'), item ? item.refeicao : UI.refeicao);
+    $('#rapida-erro').textContent = '';
+    $('#rapida-apagar').hidden = !item;
+    $('#rapida-salvar').textContent = item ? 'Salvar' : 'Adicionar';
+    passo('rapida', item ? 'Editar item' : 'Adição rápida');
+    abrirDlg(dlg);
+    $(item ? '#rapida-kcal' : '#rapida-nome').focus();
+  }
+  async function salvarRapida() {
+    const l = lerCampos('rapida-', PRINCIPAIS), erro = $('#rapida-erro');
+    erro.textContent = l.erro || '';
+    if (l.erro) { $(l.campo).focus(); return; }
+    const refeicao = $('#rapida-refeicao').value, nome = $('#rapida-nome').value.trim() || 'Adição rápida';
+    try {
+      if (UI.editando) {
+        const atual = R.um(UI.editando.id);
+        if (!atual) { A.toast('Este item foi apagado em outro aparelho.', 4000); dlg.close(); return; }
+        await R.salvar({ ...atual, nome, refeicao, nutri: { ...atual.nutri, ...Object.fromEntries(PRINCIPAIS.map(([k]) => [k, l.v[k]])) } });
+        dlg.close();
+        A.toast('Item atualizado.');
+      } else {
+        await guardarItens([{ nome, nutri: l.v }], refeicao);
+        A.toast(`${nome}: ${kcal(l.v.kcal)} kcal em ${nomeRef(refeicao)}.`);
+        UI.surdoAte = Date.now() + 400;
+        voltarLista(); $('#comida-pronto').focus();
+      }
+    } catch (e) { falhou(e); }
+  }
+
+  function abrirCriar(a) {
+    UI.criando = a || null;
+    $('#criar-nome').value = a ? a.nome : $('#comida-busca').value.trim();
+    $('#criar-marca').value = a ? a.marca || '' : '';
+    $('#criar-porcao').value = '100';
+    $('#criar-base').value = a ? a.base : 'g';
+    $('#criar-medida').value = '';
+    C.NUTRIENTES.forEach(([k]) => { $('#criar-' + k).value = a ? paraCampo(a.por100[k]) : ''; });
+    $('#criar-erro').textContent = '';
+    $('#criar-apagar').hidden = !a;
+    passo('criar', a ? 'Editar alimento' : 'Criar alimento');
+    $('#criar-nome').focus();
+  }
+  async function salvarCriar() {
+    const erro = $('#criar-erro'), nome = $('#criar-nome').value.trim(), porcao = C.lerNum($('#criar-porcao').value), l = lerCampos('criar-', C.NUTRIENTES), base = $('#criar-base').value;
+    const macros = l.v ? MACROS.reduce((s, k) => s + (l.v[k] || 0), 0) : 0;
+    const ruim = !nome ? ['Dê um nome ao alimento.', '#criar-nome'] : !porcao ? ['Diga de quantos gramas ou ml são os valores.', '#criar-porcao'] : l.erro ? [l.erro, l.campo]
+      : base === 'g' && macros > porcao * 1.03 ? [`Os macros somam ${num(macros)} g numa porção de ${num(porcao)} g. Confira a porção.`, '#criar-porcao']
+      : l.v.kcal * 100 / porcao > 930 ? ['Nenhum alimento passa de 900 kcal por 100. Confira a porção e as calorias.', '#criar-kcal'] : null;
+    erro.textContent = ruim ? ruim[0] : '';
+    if (ruim) { $(ruim[1]).focus(); return; }
+    const antes = UI.criando && R.um(UI.criando.id), por100 = C.por100DoRotulo(l.v, porcao);
+    if (C.estranho(por100) && !confirm(`Os macros somam ${kcal(C.kcalDosMacros(l.v))} kcal, e você digitou ${kcal(l.v.kcal)}. Salvar assim mesmo?`)) return;
+    // "2 fatias" numa porção de 50 g → medida "fatia" de 25 g não dá para adivinhar no plural: guarda como está escrito
+    const m = $('#criar-medida').value.trim().replace(/^1\s+/, ''), medidas = m ? [...((antes && antes.medidas) || []).filter((x) => x.nome !== m), { nome: m, g: porcao }] : (antes && antes.medidas) || [];
+    const a = { ...(antes || {}), id: antes ? antes.id : 'alimento:' + A.novoId(), tipo: 'alimento', nome, marca: $('#criar-marca').value.trim(), fonte: antes ? antes.fonte : 'meu', base, por100, medidas };
+    try {
+      await R.salvar(a);
+      A.toast(antes ? 'Alimento atualizado. Os dias que já passaram não mudam.' : 'Alimento criado.', 4000);
+      abrirQuantidade(a, ultimoUso().get(a.id));
+    } catch (e) { falhou(e); }
+  }
+  async function apagarAlimento() {
+    if (!confirm(`Apagar "${UI.criando.nome}" dos seus alimentos? O que já está no diário continua.`)) return;
+    try { await R.apagar(UI.criando.id); A.toast('Alimento apagado.'); voltarLista(); } catch (e) { falhou(e); }
+  }
+
+  // ------------------------------------------------------------------ refeições salvas e copiar
+  function abrirRefeicao(r) {
+    UI.salva = r;
+    const itens = atualizados(r.itens);
+    $('#refeicao-itens').replaceChildren(...itens.map((i) => el('li', { class: 'comida-fixa' }, el('span', {}, i.nome, el('small', {}, quanto(i))), el('b', {}, kcal(C.nutriDe(i).kcal || 0)))));
+    $('#refeicao-adicionar').textContent = `Adicionar (${kcal(kcalDe(itens))} kcal)`;
+    passo('refeicao', r.nome);
+  }
+  function abrirGuardar(slot) {
+    UI.refeicao = slot;
+    const itens = doDia(UI.data).filter((i) => i.refeicao === slot);
+    $('#guardar-dica').textContent = `${plural(itens.length, 'item', 'itens')}, ${kcal(kcalDe(itens))} kcal. Depois ela entra inteira com um toque.`;
+    $('#guardar-nome').value = ''; $('#guardar-erro').textContent = '';
+    abrirDlg($('#guardar-refeicao'));
+  }
+  async function guardarRefeicao() {
+    const nome = $('#guardar-nome').value.trim(), itens = doDia(UI.data).filter((i) => i.refeicao === UI.refeicao);
+    $('#guardar-erro').textContent = !nome ? 'Dê um nome à refeição.' : '';
+    if (!nome || !itens.length) { $('#guardar-nome').focus(); return; }
+    const ja = R.lista('refeicao').find((r) => C.semAcento(r.nome) === C.semAcento(nome));
+    if (ja && !confirm(`Já existe "${ja.nome}". Trocar pelos itens de agora?`)) return;
+    try {
+      await R.salvar({ id: ja ? ja.id : 'refeicao:' + A.novoId(), tipo: 'refeicao', nome, itens: itens.map(({ id, tipo, data, refeicao, criado, alterado, ...i }) => i) });
+      $('#guardar-refeicao').close();
+      A.toast(`"${nome}" salva. Ela aparece em Adicionar → Refeições.`, 4000);
+    } catch (e) { falhou(e); }
+  }
+  function abrirCopiar(slot) {
+    UI.refeicao = slot;
+    $('#copiar-titulo').textContent = 'Copiar para ' + nomeRef(slot);
+    $('#copiar-data').value = C.isoDoDia(C.dia(UI.data) - 1);
+    opcoesRefeicao($('#copiar-refeicao'), slot);
+    previaCopia();
+    abrirDlg($('#copiar'));
+  }
+  const paraCopiar = () => doDia($('#copiar-data').value).filter((i) => i.refeicao === $('#copiar-refeicao').value);
+  function previaCopia() {
+    const itens = paraCopiar();
+    $('#copiar-previa').textContent = itens.length ? `${plural(itens.length, 'item', 'itens')}, ${kcal(kcalDe(itens))} kcal: ${itens.map((i) => i.nome).join('; ')}.` : 'Nada registrado nessa refeição, nesse dia.';
+    $('#copiar-ok').disabled = !itens.length;
+  }
+  async function copiar() {
+    const itens = paraCopiar();
+    if (!itens.length) return;
+    try {
+      await R.salvar(...itens.map((i) => registro(i, UI.data, UI.refeicao)));
+      $('#copiar').close();
+      A.toast(`${plural(itens.length, 'item copiado', 'itens copiados')} para ${nomeRef(UI.refeicao)}.`);
+    } catch (e) { falhou(e); }
+  }
+
+  // ------------------------------------------------------------------ metas
+  const METAS = ['kcal', ...MACROS];
+  const textoMetas = () => METAS.map((k) => $('#meta-' + k).value.trim()).join('|');
+  function abrirMetas() {
+    const m = meta(hoje()) || {}, corpo = R.um('corpo') || {}, pesos = R.lista('peso').sort((a, b) => (a.data < b.data ? -1 : 1));
+    UI.corpo = null;
+    METAS.forEach((k) => { $('#meta-' + k).value = paraCampo(m[k]); });
+    UI.metasAntes = { texto: textoMetas(), nomes: nomes() };
+    $('#calc-sexo').value = corpo.sexo || ''; $('#calc-nascimento').value = corpo.nascimento || ''; $('#calc-altura').value = paraCampo(corpo.altura);
+    $('#calc-atividade').value = corpo.atividade || 'moderado'; $('#calc-ritmo').value = String(corpo.ritmo || 0);
+    const tend = pesos.length && window.BodyPeso ? window.BodyPeso.tendencia(pesos).pop().tend : 0;
+    $('#calc-kg').value = tend ? num(tend, 1) : '';
+    $('#calc-erro').textContent = $('#metas-erro').textContent = ''; $('#calc-resultado').hidden = true;
+    $('#calculo').open = !m.kcal;
+    nomes().forEach((n, i) => { $('#nome-r' + (i + 1)).value = n; });
+    somaMetas();
+    abrirDlg($('#metas'));
+  }
+  function somaMetas() {
+    const v = Object.fromEntries(METAS.map((k) => [k, campoNum('#meta-' + k).v])), soma = C.kcalDosMacros(v), algum = MACROS.some((k) => v[k]);
+    MACROS.forEach((k) => { $(`#meta-${k}-pct`).textContent = v.kcal && v[k] ? `(${num(v[k] * (k === 'gordura' ? 9 : 4) / v.kcal * 100, 0)}%)` : ''; });
+    $('#meta-soma').textContent = !algum ? 'Os macros são opcionais.' : `Os macros somam ${kcal(soma)} kcal` + (v.kcal && Math.abs(soma - v.kcal) > v.kcal * 0.05 ? `, ${kcal(Math.abs(soma - v.kcal))} ${soma > v.kcal ? 'acima' : 'abaixo'} da meta.` : '.');
+    const sexo = $('#calc-sexo').value, piso = sexo ? C.PISO[sexo] : C.PISO.f, baixo = v.kcal && v.kcal < piso;
+    $('#meta-piso').hidden = !baixo;
+    $('#meta-piso').textContent = baixo ? `Abaixo de ${kcal(piso)} kcal por dia é difícil comer tudo de que o corpo precisa. Vale combinar com nutricionista ou médico.` : '';
+  }
+  function lerCorpo() {
+    const sexo = $('#calc-sexo').value, nascimento = $('#calc-nascimento').value, altura = C.lerNum($('#calc-altura').value), kg = C.lerNum($('#calc-kg').value);
+    const anos = /^\d{4}-\d{2}-\d{2}$/.test(nascimento) ? C.idade(nascimento, hoje()) : -1;
+    const erro = !sexo ? ['Escolha o sexo usado na fórmula.', '#calc-sexo'] : anos < 0 || anos > 110 ? ['Confira a data de nascimento.', '#calc-nascimento']
+      : anos < 18 ? ['Este cálculo é só para adultos. Para menores de 18, a meta precisa vir de um profissional.', '#calc-nascimento']
+      : !altura || altura < 120 || altura > 230 ? ['Digite a altura em centímetros, como 170.', '#calc-altura'] : !kg || kg < 30 || kg > 300 ? ['Digite o peso em quilos, como 72,5.', '#calc-kg'] : null;
+    return erro ? { erro } : { sexo, nascimento, altura, kg, atividade: $('#calc-atividade').value, ritmo: Number($('#calc-ritmo').value) };
+  }
+  function calcular() {
+    const c = lerCorpo(), saida = $('#calc-resultado');
+    UI.corpo = null;
+    $('#calc-erro').textContent = c.erro ? c.erro[0] : '';
+    saida.hidden = !!c.erro;
+    if (c.erro) { $(c.erro[1]).focus(); return; }
+    const r = C.calcularMeta(c, hoje());
+    if (r.imc < 18.5 && c.ritmo < 0) {
+      $('#calc-erro').textContent = 'Com essa altura e esse peso, você já está abaixo da faixa considerada saudável. Não calculo meta para emagrecer; fale com um profissional.';
+      saida.hidden = true;
+      return;
+    }
+    METAS.forEach((k) => { $('#meta-' + k).value = String(r[k]); });
+    UI.corpo = c;
+    const semana = Math.abs(r.ritmoReal) < 0.03 ? 'manter o peso' : `${r.ritmoReal < 0 ? 'perder' : 'ganhar'} cerca de ${num(Math.abs(r.ritmoReal), 2)} kg por semana no começo`;
+    saida.textContent = `Gasto estimado: ${kcal(r.gasto)} kcal por dia. Com ${kcal(r.kcal)}, a conta é ${semana}.` + (r.noPiso ? ` O ritmo pedido daria ${kcal(r.pedida)} kcal; parei no mínimo de ${kcal(C.PISO[c.sexo])}.` : '')
+      + (r.rapido ? ' Esse ritmo passa de 1% do seu peso por semana: rápido demais para preservar músculo.' : '');
+    somaMetas();
+    saida.focus();                             // e não um campo: no celular o teclado cobriria o resultado
+  }
+  async function salvarMetas() {
+    const erro = $('#metas-erro'), v = {}, novos = [];
+    erro.textContent = '';
+    for (const k of METAS) {
+      const c = campoNum('#meta-' + k);
+      if (c.ruim) { erro.textContent = 'Use só números nas metas, como 2000.'; $('#meta-' + k).focus(); return; }
+      if (c.v) v[k] = c.v;
+    }
+    if (!v.kcal && MACROS.some((k) => v[k])) { erro.textContent = 'Defina também as calorias.'; $('#meta-kcal').focus(); return; }
+    if (v.kcal && (v.kcal < 500 || v.kcal > 10000)) { erro.textContent = 'A meta de calorias precisa ficar entre 500 e 10.000.'; $('#meta-kcal').focus(); return; }
+    // só o que a pessoa mexeu nesta janela: a meta ou os nomes podem ter mudado em outro aparelho enquanto ela estava aberta
+    const antes = meta(hoje()) || {}, atuais = nomes();
+    if (textoMetas() !== UI.metasAntes.texto && METAS.some((k) => (antes[k] || 0) !== (v[k] || 0))) novos.push({ id: 'meta:' + hoje(), tipo: 'meta', desde: hoje(), ...v });
+    const ns = SLOTS.map((s, i) => { const n = $('#nome-' + s).value.trim(); return n === UI.metasAntes.nomes[i] ? atuais[i] : n; });
+    if (!ns.some(Boolean)) { erro.textContent = 'Deixe pelo menos uma refeição com nome.'; $('#nome-r1').closest('details').open = true; $('#nome-r1').focus(); return; }
+    if (ns.some((n, i) => n !== atuais[i])) novos.push({ id: 'refeicoes', tipo: 'refeicoes', nomes: ns });
+    if (UI.corpo) { const { kg, ...corpo } = UI.corpo; novos.push({ id: 'corpo', tipo: 'corpo', ...corpo }); }
+    try {
+      if (novos.length) await R.salvar(...novos);
+      UI.corpo = null;
+      $('#metas').close();
+      A.toast(novos.length ? 'Salvo.' : 'Nada mudou.');
+    } catch (e) { falhou(e); }
+  }
+
+  // ------------------------------------------------------------------ eventos
+  montarCampos('#rapida-campos', 'rapida-', PRINCIPAIS);
+  montarCampos('#criar-campos', 'criar-', C.NUTRIENTES);
+  $('#calc-atividade').replaceChildren(...C.ATIVIDADES.map(([v, nome]) => el('option', { value: v }, nome)));
+  $('#nomes-refeicoes').replaceChildren(...SLOTS.map((s, i) => el('label', { class: 'campo' }, el('span', {}, `${i + 1}ª refeição`), el('input', { id: 'nome-' + s, maxlength: 30, autocomplete: 'off' }))));
+  $('#calc-nota').textContent = 'Estimativa pela fórmula de Mifflin-St Jeor, para adultos. Não serve na gravidez, na amamentação nem para quem tem ou teve transtorno alimentar: nesses casos, fale com um profissional. Confira em 3 ou 4 semanas com a tendência do peso.';
+
+  /** Envio de formulário: um de cada vez, para o toque duplo não gravar em dobro. */
+  const umaVez = (fn) => { let on = false; return async (ev) => { ev.preventDefault(); if (on) return; on = true; try { await fn(ev); } finally { on = false; } }; };
+  $('#nutri-antes').addEventListener('click', () => irPara(C.isoDoDia(C.dia(UI.data) - 1)));
+  $('#nutri-depois').addEventListener('click', () => irPara(C.isoDoDia(C.dia(UI.data) + 1)));
+  $('#nutri-hoje').addEventListener('click', () => irPara(hoje()));
+  $('#nutri-data').addEventListener('change', (e) => { if (e.target.value) irPara(e.target.value); else e.target.value = UI.data; });
+  $('#nutri-data').addEventListener('click', (e) => { try { e.target.showPicker(); } catch (x) { /* o navegador abre do jeito dele */ } });
+  $('#nutri-metas').addEventListener('click', abrirMetas);
+  $('#nutri-refeicoes').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    UI.volta = { item: b.dataset.item, slot: b.dataset.adicionar || b.dataset.copiar || b.dataset.guardar || (R.um(b.dataset.item) || {}).refeicao };
+    const menu = b.closest('.menu');
+    if (menu) menu.open = false;
+    if (b.dataset.item) abrirItem(b.dataset.item);
+    else if (b.dataset.adicionar) abrirAdicionar(b.dataset.adicionar);
+    else if (b.dataset.copiar) abrirCopiar(b.dataset.copiar);
+    else if (b.dataset.guardar) abrirGuardar(b.dataset.guardar);
+  });
+  document.addEventListener('click', (e) => document.querySelectorAll('#nutri-refeicoes .menu[open]').forEach((m) => { if (!m.contains(e.target)) m.open = false; }));
+
+  // o segundo toque de um toque duplo em Adicionar cairia no + que aparece no mesmo lugar
+  $('#comida-lista').addEventListener('click', (e) => { if (Date.now() < (UI.surdoAte || 0)) e.stopPropagation(); }, true);
+  // ao fechar, o botão de origem pode ter sido refeito: devolve o foco para ele
+  for (const d of [dlg, $('#copiar'), $('#guardar-refeicao')]) {
+    d.addEventListener('close', () => {
+      const e = document.activeElement, v = UI.volta || {};
+      if (e && e !== document.body && !e.closest('dialog')) return;
+      const alvo = (v.item && document.querySelector(`[data-item="${CSS.escape(v.item)}"]`)) || (v.slot && document.querySelector(`[data-adicionar="${v.slot}"]`));
+      if (alvo) alvo.focus({ preventScroll: true });
+    });
+  }
+  document.addEventListener('close', () => { if (UI.seguirHoje && UI.data !== hoje()) render(); }, true);
+  $('#comida-busca').addEventListener('input', renderLista);
+  $('#comida-busca').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+  $('#comida-abas').addEventListener('click', (e) => { const b = e.target.closest('[data-aba]'); if (b) { UI.aba = b.dataset.aba; renderLista(); } });
+  $('#comida-off-buscar').addEventListener('click', buscarOff);
+  $('#comida-voltar').addEventListener('click', voltarLista);
+  $('#comida-rapida').addEventListener('click', () => abrirRapida());
+  $('#comida-criar').addEventListener('click', () => abrirCriar());
+  $('#comida-pronto').addEventListener('click', () => dlg.close());
+  $('#qtd-form').addEventListener('submit', umaVez(salvarQuantidade));
+  $('#qtd-form').addEventListener('input', () => { $('#qtd-erro').textContent = ''; previa(); });
+  $('#qtd-medida').addEventListener('change', (e) => {
+    $('#qtd-nova').hidden = e.target.value !== 'nova';
+    // de "150 gramas" para "unidade", o 150 não faz sentido: volta para 1
+    const q = C.lerNum($('#qtd-n').value);
+    if (e.target.value && q > 20) $('#qtd-n').value = '1';
+    if (e.target.value === 'nova') $('#qtd-nova-nome').focus();
+    previa();
+  });
+  $('#qtd-editar').addEventListener('click', () => abrirCriar(R.um(UI.alimento.id)));
+  $('#qtd-apagar').addEventListener('click', tirarItem);
+  $('#rapida-form').addEventListener('submit', umaVez(salvarRapida));
+  $('#rapida-apagar').addEventListener('click', tirarItem);
+  $('#criar-form').addEventListener('submit', umaVez(salvarCriar));
+  $('#criar-apagar').addEventListener('click', apagarAlimento);
+  $('#refeicao-adicionar').addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    try {
+      const itens = atualizados(UI.salva.itens);
+      await guardarItens(itens, UI.refeicao);
+      A.toast(`${UI.salva.nome} em ${nomeRef(UI.refeicao)}.`);
+      dlg.close();
+    } catch (x) { falhou(x); } finally { e.target.disabled = false; }
+  });
+  $('#refeicao-apagar').addEventListener('click', async () => {
+    if (!confirm(`Apagar a refeição salva "${UI.salva.nome}"? O que já está no diário continua.`)) return;
+    try { await R.apagar(UI.salva.id); A.toast('Refeição apagada.'); UI.aba = 'refeicoes'; voltarLista(); } catch (e) { falhou(e); }
+  });
+  $('#copiar-form').addEventListener('submit', umaVez(copiar));
+  $('#copiar-form').addEventListener('input', previaCopia);
+  $('#guardar-form').addEventListener('submit', umaVez(guardarRefeicao));
+  document.querySelectorAll('[data-cancelar]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
+  $('#metas-form').addEventListener('submit', umaVez(salvarMetas));
+  $('#metas-form').addEventListener('input', somaMetas);
+  $('#calc-ok').addEventListener('click', calcular);
+  // Enter dentro do cálculo calcula; sem isto ele salvaria as metas
+  $('#calculo').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); calcular(); } });
+
+  document.addEventListener('bodyplus:registros', () => { medidasPor = null; render(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') render(); });
+  R.pronto.then(() => { render(); $('#nutri-sem-guardar').hidden = R.guardando(); });
+})();

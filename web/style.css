@@ -549,6 +549,107 @@ html { accent-color: var(--marca); caret-color: var(--marca); scrollbar-color: v
 /* o celular dá zoom ao tocar num campo com letra menor que 16px */
 @media (pointer: coarse) { .peso input { font-size: 16px; } #peso-kg { font-size: 1.35rem; } }
 
+/* ------------------------------------------------------------------ nutrição */
+.nutri {
+  display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px 28px; align-items: start;
+  padding: 20px clamp(16px, 3vw, 32px) 64px;
+}
+.nutri > .renome { grid-column: 1 / -1; margin: 0; }
+.nutri-dia { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+.nutri-data { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px; border-radius: 8px; font: 800 1.35rem/1.1 var(--titulo); font-stretch: 85%; }
+.nutri-data .ic { color: var(--tinta-3); }
+.nutri-data:hover { background: var(--cartao); }
+.nutri-data:focus-within { outline: 2px solid var(--marca); outline-offset: 2px; }
+/* o campo de data cobre o nome do dia: tocar no nome abre o calendário do aparelho */
+.nutri-data input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.nutri-resumo { grid-column: 2; }
+.nutri-refeicoes { grid-column: 1; grid-row: 3; display: grid; gap: 12px; min-width: 0; }
+.nutri-resumo { grid-row: 3; position: sticky; top: 16px; }
+
+.nutri-conta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin: 0 0 14px; }
+.nutri-conta span { flex-basis: 100%; font-weight: 600; color: var(--tinta-2); }
+.nutri-conta b { font-size: 3.1rem; font-weight: 700; line-height: 1; letter-spacing: -.02em; font-variant-numeric: proportional-nums; }
+.nutri-conta small { font-size: .9rem; color: var(--tinta-2); }
+.nutri-macros { display: grid; gap: 12px; margin-bottom: 14px; }
+.macro { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-size: .92rem; }
+.macro small { grid-column: 1 / -1; color: var(--aviso); font-weight: 600; }
+.macro-barra { grid-column: 1 / -1; display: block; height: 6px; border-radius: 3px; background: var(--marca-clara); overflow: hidden; }
+.macro-barra i { display: block; height: 100%; border-radius: 3px; background: var(--marca); }
+.nutri-mais { border-top: 1px solid var(--linha); padding: 4px 0; margin: 0 0 12px; }
+.nutri-mais > summary { display: flex; align-items: center; justify-content: space-between; min-height: 40px; cursor: pointer; font-weight: 600; list-style: none; }
+.nutri-mais > summary::-webkit-details-marker { display: none; }
+.nutri-mais[open] > summary .seta { transform: rotate(180deg); }
+.nutri-mais dl { margin: 0 0 8px; }
+.nutri-mais dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: .9rem; }
+.nutri-mais dt { color: var(--tinta-2); }
+.nutri-mais dd { margin: 0; text-align: right; font-weight: 600; }
+.nutri-mais dd small { display: block; font-weight: 400; color: var(--tinta-3); }
+
+.nutri-ref { padding: 14px 18px; }
+.nutri-ref header { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
+.nutri-ref h3 { margin: 0; font: 800 1.25rem/1.2 var(--titulo); font-stretch: 85%; overflow-wrap: anywhere; }
+.nutri-ref header p { margin: 0; display: flex; align-items: baseline; gap: 10px; }
+.nutri-ref header small { color: var(--tinta-3); }
+.nutri-ref ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.nutri-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; padding: 6px 8px; margin: 0 -8px; width: calc(100% + 16px);
+  border: 0; border-radius: 8px; background: none; text-align: left;
+}
+.nutri-item:hover { background: var(--papel); }
+.nutri-item span, .comida-nome > span:first-child { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
+.nutri-item small, .comida-lista small { display: block; color: var(--tinta-3); font-size: .84rem; }
+.nutri-item b { font-weight: 600; }
+.nutri-ref footer { display: flex; justify-content: space-between; gap: 8px; margin-top: 10px; }
+
+/* janela de adicionar */
+.comida { width: min(560px, calc(100vw - 24px)); }
+.comida h2 { padding-right: 36px; }
+.comida-voltar { display: inline-flex; align-items: center; margin-bottom: 10px; border-style: solid; border-color: var(--linha); min-height: 36px; }
+.comida-busca input { min-height: 46px; }
+.comida .comida-busca { margin-bottom: 10px; }
+.comida .nota:empty { display: none; }
+.comida-lista { list-style: none; margin: 8px 0 12px; padding: 0; }
+.comida-lista li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--linha); }
+.comida-nome { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 54px; padding: 6px 0; border: 0; background: none; text-align: left; }
+.comida-nome:hover > span:first-child { color: var(--marca-escura); }
+.comida-kcal { flex: none; text-align: right; max-width: 45%; }
+.comida-mais { flex: none; font-size: 1.3rem; font-weight: 600; color: var(--marca-escura); line-height: 1; }
+.comida-mais[aria-disabled], .comida-mais:disabled { background: var(--marca-clara); border-color: transparent; }
+.comida-fixa { justify-content: space-between; min-height: 48px; }
+.comida-fixa > span { min-width: 0; }
+.dialogo .nota, .comida-fixa > span, .toast { overflow-wrap: anywhere; }
+#comida-titulo:focus, #calc-resultado:focus { outline: none; }
+.comida-pe { position: sticky; bottom: -22px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 12px -24px -22px; padding: 12px 24px; background: var(--cartao); border-top: 1px solid var(--linha); }
+.comida-pe .btn-mini { min-height: 40px; }
+.comida-pe .btn-primario { margin-left: auto; }
+.qtd-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.qtd-grade[hidden] { display: none; }
+#qtd-n { font-size: 1.35rem; font-weight: 700; min-height: 48px; }
+#qtd-medida { min-height: 48px; }
+.qtd-previa { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0 0 14px; padding: 12px; border-radius: 8px; background: var(--papel); }
+.qtd-previa dt { font-size: .8rem; color: var(--tinta-2); }
+.qtd-previa dd { margin: 0; font-weight: 700; }
+.dialogo-rodape .btn-perigo { margin-right: auto; }
+#metas .nutri-mais .qtd-grade { padding-top: 6px; }
+#calc-resultado { margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; background: var(--papel); font-size: .92rem; }
+
+@media (max-width: 860px) {
+  .nutri { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .nutri-resumo, .nutri-refeicoes { grid-column: 1; grid-row: auto; }
+  .nutri-resumo { position: static; }
+}
+@media (max-width: 640px) {
+  .nutri-dia { justify-content: space-between; flex-wrap: wrap; }
+  .nutri-data { font-size: 1.2rem; }
+  .nutri-ref { padding: 12px 14px; }
+  .comida { max-width: none; width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
+  .comida-pe { bottom: -18px; margin: 12px -18px -18px; padding: 10px 18px calc(10px + env(safe-area-inset-bottom)); }
+  .qtd-previa { grid-template-columns: repeat(2, 1fr); }
+  .segmentado a { padding: 6px 11px; }
+}
+/* o celular dá zoom ao tocar num campo com letra menor que 16px */
+@media (pointer: coarse) { .comida input, .comida select, #copiar input, #copiar select, #guardar-refeicao input, #metas input, #metas select { font-size: 16px; } #qtd-n { font-size: 1.35rem; } }
+
 /* ------------------------------------------------------------------ assistente */
 .fab {
   position: fixed; right: clamp(16px, 3vw, 32px); bottom: 20px; z-index: 40;
@@ -562,7 +663,8 @@ html { accent-color: var(--marca); caret-color: var(--marca); scrollbar-color: v
 .fab:active { transform: translateY(0); }
 /* ------------------------------------------------------------------ celular */
 @media (max-width: 640px) {
-  .topo { padding-top: 12px; padding-bottom: 12px; }
+  .topo { padding-top: 12px; padding-bottom: 12px; gap: 10px 12px; }
+  .topo .marca { font-size: 1.5rem; }
   .acoes-topo { margin-left: 0; width: 100%; }
   .acoes-topo .btn-primario { flex: 1; }
   .semana-acoes { margin-left: 0; width: 100%; justify-content: space-between; }

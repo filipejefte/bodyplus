@@ -3,10 +3,11 @@
  * A rede vem sempre primeiro, para a página nunca ficar presa numa versão velha; a cópia guardada só
  * entra quando a rede falha ou demora. O Worker (nuvem e assistente) nunca passa por aqui.
  */
-const CACHE = 'bodyplus-2';
+const CACHE = 'bodyplus-3';
 const ESPERA_MS = 4000;
 const PAGINA = ['./', 'web/style.css', 'web/builder.js', 'web/depara.js', 'web/pdf-plano.js', 'extensao/uploader.js', 'web/app.js',
-  'web/assistente.js', 'web/registros.js', 'web/peso.js', 'web/nuvem.js', 'assets/icone.svg', 'data/garmin_exercises.json'];
+  'web/assistente.js', 'web/registros.js', 'web/peso.js', 'web/alimentos.js', 'web/nutricao.js', 'web/nuvem.js',
+  'assets/icone.svg', 'data/garmin_exercises.json', 'data/alimentos.json'];
 const FONTES = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 
 self.addEventListener('install', (e) => {

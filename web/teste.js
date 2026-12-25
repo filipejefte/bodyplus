@@ -137,3 +137,65 @@ const P = require('./peso.js');
   assert.throws(() => P.lerCsv('a;b\n1;2'), /primeira linha/);
   assert.deepStrictEqual(P.marcasEixo(78.2, 81.9), [78, 79, 80, 81, 82]);
 }
+
+// Alimentos: tabela, busca, porções, somas e metas
+const C = require('./alimentos.js');
+{
+  const t = require('../data/alimentos.json'), tab = C.expandir(t), por = (id) => tab.find((a) => a.id === id);
+  assert.strictEqual(new Set(tab.map((a) => a.id)).size, tab.length, 'ids únicos');
+  for (const a of tab) {
+    assert(a.nome && C.ehNum(a.por100.kcal) && Object.entries(a.por100).every(([k, v]) => C.CAMPOS.includes(k) && C.ehNum(v)), a.id);
+    assert(a.medidas.every((m) => m.nome && m.g > 0 && m.g < 3000), a.id);
+  }
+  assert.strictEqual(por('taco:3').por100.kcal, 128);
+  assert(!('acucar' in por('taco:3').por100), 'a TACO não traz açúcar: fica desconhecido, não zero');
+
+  const indice = tab.map((a) => C.indexar(a)), acha = (q, usos) => C.buscar(indice, q, usos).map((a) => a.nome);
+  assert(/^Arroz, tipo 1, cozido/.test(acha('arroz cozido', new Map([['taco:3', 2]]))[0]), 'o que a pessoa usa sobe');
+  assert(acha('feijao carioca').every((n) => /^Feijão, carioca/.test(n)) && acha('feijao carioca').length);
+  assert(acha('mussarela').some((n) => /mozarela/.test(n)) && acha('ovo de galinha').length && acha('LEITE desn').length);
+  const primeiro = { 'arroz branco': /^Arroz, tipo/, 'carne moída': /moído/, bananas: /^Banana/, tomates: /^Tomate/, morangos: /^Morango/, 'pães': /^Pão/, contrafilé: /contra.filé/, 'filé mignon': /mignon/,
+    bolacha: /^Biscoito/, 'carne de porco': /^Porco/, cachaça: /aguardente/, 'café preto': /^Café, infusão/, ovos: /^Ovo, de galinha, inteiro/, ovo: /^Ovo, de galinha, inteiro/, 'castanha do pará': /^Castanha-do-Brasil/,
+    limão: /^Limão/, melão: /^Melão/, 'feijão preto': /^Feijão, preto/, nozes: /^Noz/, pastéis: /^Pastel/, hambúrgueres: /^Hamb/, amendoins: /^Amendoim/, quibes: /^Quibe,/ };
+  for (const [q, certo] of Object.entries(primeiro)) assert(certo.test(acha(q)[0]), `${q}: ${acha(q).slice(0, 3).join(' | ')}`);
+  assert.strictEqual(acha('cereais').length, 7);
+  for (const nome of ['Café 3 Corações', 'Barra de cereais Nutry', 'Contrafilé da casa', 'Pães de queijo do forno', 'Biscoitos integrais', 'Muffin de banana'])   // o nome próprio aparece a cada letra
+    for (let i = 1; i <= nome.length; i++) assert(C.buscar([C.indexar({ id: 'x', nome, fonte: 'meu' })], nome.slice(0, i)).length, `${nome}: ${nome.slice(0, i)}`);
+  assert.deepStrictEqual([acha(''), acha('xyzxyz'), acha(',,')], [[], [], []]);
+
+  assert.deepStrictEqual(['1,5', '1.5', '1.200', '0.125', '1/2', '1.234,5', '.5', '0'].map(C.lerNum), [1.5, 1.5, 1200, 0.125, 0.5, 1234.5, 0.5, 0]);
+  assert.deepStrictEqual(['', null, '-1', 'abc', '1,2,3', '1/0', '1e3', '9999999'].map(C.lerNum), Array(8).fill(null));
+
+  const arroz = { por100: por('taco:3').por100, g: 150 }, rapida = { nutri: { kcal: 200 } }, s = C.somar([arroz, rapida]);
+  assert(Math.abs(s.kcal.v - 392) < 1e-9 && s.kcal.faltam === 0 && s.proteina.faltam === 1, 'adição rápida sem proteína deixa o total incompleto');
+  assert.deepStrictEqual(C.por100DoRotulo({ kcal: 110, proteina: 25, sodio: null }, 30), { kcal: 366.67, proteina: 83.33 });
+  const metas = [{ desde: '2026-03-10', kcal: 2 }, { desde: '2026-01-01', kcal: 1 }];
+  assert.deepStrictEqual(['2025-12-31', '2026-01-01', '2026-03-09', '2026-03-10', '2027-01-01'].map((d) => (C.metaDoDia(metas, d) || {}).kcal), [undefined, 1, 1, 2, 2]);
+  assert.strictEqual(C.metaDoDia([...metas, { desde: '2026-04-01' }], '2026-04-02'), null, 'apagou a meta: a antiga não volta');
+
+  // Mifflin: 70 kg, 180 cm, 30 anos, homem = 1680; 60 kg, 165 cm, 30 anos, mulher = 1320
+  const h = { sexo: 'm', nascimento: '1996-06-10', altura: 180, kg: 70, atividade: 'sedentario', ritmo: 0 }, m = { ...h, sexo: 'f', altura: 165, kg: 60 };
+  assert.deepStrictEqual([C.calcularMeta(h, '2026-06-10').repouso, C.calcularMeta(m, '2026-06-10').repouso], [1680, 1320]);
+  assert.deepStrictEqual([C.idade('1996-06-10', '2026-06-09'), C.idade('1996-06-10', '2026-06-10')], [29, 30]);
+  const r = C.calcularMeta({ ...m, ritmo: -0.75 }, '2026-06-10');
+  assert(r.kcal === 1200 && r.noPiso && !r.rapido && Math.abs(C.kcalDosMacros(r) - r.kcal) <= 4, 'para no piso e os macros fecham');
+  assert.strictEqual(C.calcularMeta({ ...h, ritmo: -0.5 }, '2026-06-10').pedida, 1466);
+
+  assert(C.calcularMeta({ ...m, altura: 150, kg: 45, atividade: 'intenso', ritmo: -0.75 }, '2026-06-10').rapido, 'no piso e ainda assim rápido demais');
+  assert(!C.calcularMeta({ ...h, kg: 75, ritmo: -0.75, atividade: 'intenso' }, '2026-06-10').rapido, 'exatamente 1% não acusa');
+
+  const uso = (id, data, refeicao, extra) => ({ alimento: id, data, refeicao, ...extra });
+  const rec = C.recentes([uso('a', '2026-06-01', 'r1'), uso('b', '2026-06-09', 'r2'), uso('b', '2026-06-08', 'r2', { g: 1 }), uso('c', '2026-01-01', 'r1'), { data: '2026-06-09', refeicao: 'r1' }, uso('a', '2026-06-02', 'r1', { g: 9 })], 'r1', '2026-06-10');
+  assert.deepStrictEqual(rec.map((i) => [i.alimento, i.g]), [['a', 9], ['b', undefined]]);
+
+  // Open Food Facts: marca com prefixo, sódio em gramas, por 100 ml, ficha vazia e texto malicioso só como texto
+  const p = { code: '7896294901580', product_name: 'plain', product_name_pt: ' Requeijão  Light ', brands: ['xx:gran-mestri'], serving_quantity: 30, serving_quantity_unit: 'g', nutrition_data_per: '100g',
+    nutriments: { 'energy-kcal_100g': 175, proteins_100g: 11, carbohydrates_100g: 3.4, fat_100g: 13, sodium_100g: 0.56 } };
+  assert.deepStrictEqual(C.doOff(p), { id: 'alimento:off-7896294901580', nome: 'Requeijão Light', marca: 'Gran mestri', fonte: 'off', codigo: '7896294901580', base: 'g',
+    por100: { kcal: 175, proteina: 11, carbo: 3.4, gordura: 13, sodio: 560 }, medidas: [{ nome: 'porção', g: 30 }] });
+  assert.strictEqual(C.doOff({ ...p, nutrition_data_per: '100ml', serving_quantity_unit: 'ml' }).base, 'ml');
+  for (const ruim of [null, {}, { ...p, nutriments: undefined }, { ...p, code: '<img>' }, { ...p, nutriments: { 'energy-kcal_100g': 5000 } }, { ...p, product_name: '', product_name_pt: '' }]) assert.strictEqual(C.doOff(ruim), null);
+  assert(!('sodio' in C.doOff({ ...p, nutriments: { ...p.nutriments, sodium_100g: 308 } }).por100), 'sódio impossível fica desconhecido');
+  assert.strictEqual(C.consultaOff('Whey (90%) OR code:*'), 'whey 90 code countries:"en:brazil"');
+  assert(C.estranho({ kcal: 100, proteina: 80, carbo: 5, gordura: 2 }) && !C.estranho(por('taco:3').por100));
+}
