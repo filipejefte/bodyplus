@@ -18,18 +18,17 @@
  *   PUT    {base, dados} → {versao, em}     (409 se outro aparelho salvou antes)
  *   DELETE → {ok}
  *
+ * Foto do rótulo (/rotulo): recebe um JPEG e devolve os valores da tabela nutricional, conferidos. Veja worker/rotulo.js.
+ *
  * Pesagem automática (/peso/<token>): recebe o peso de um atalho do iPhone. Veja worker/peso.js.
  */
-import { paraGemini } from './gemini.js';
+import { paraGemini, perguntar } from './gemini.js';
 import { peso } from './peso.js';
+import { rotulo } from './rotulo.js';
 
 const MAX_CORPO = 150000;   // caracteres do pedido (o contexto de treinos cabe com folga)
 const MAX_PLANO = 1500000;  // caracteres do plano cifrado (um plano grande comprimido fica em ~50 kB)
 const MAX_MENSAGENS = 30;
-// sobrecarregado, o Gemini às vezes trava em vez de dar erro: os primeiros modelos têm prazo curto
-// (respondem em 1–6 s quando estão bem), o último fica com o que sobrar, e o pedido todo não passa de ESPERA_MS
-const ESPERA_MS = 30000;
-const ESPERA_CURTA_MS = 12000;
 
 export default {
   async fetch(req, env) {
@@ -49,6 +48,7 @@ export default {
     if (!cors) return responder(403, { erro: 'endereço não permitido' });
     const rota = caminho.match(/^\/plano\/([^/]*)$/);
     if (rota) return plano(req, env, rota[1], responder);
+    if (caminho === '/rotulo') return rotulo(req, env, responder, perguntar);
     if (req.method !== 'POST') return responder(405, { erro: 'use POST' });
     if (!env.GEMINI_API_KEY) return responder(500, { erro: 'a chave do Gemini não foi configurada no Worker' });
 
@@ -64,34 +64,8 @@ export default {
     const mensagens = Array.isArray(pedido.messages) ? pedido.messages.slice(-MAX_MENSAGENS) : [];
     if (!mensagens.some((m) => m && m.role === 'user')) return responder(400, { erro: 'pedido sem pergunta' });
 
-    // tenta os modelos na ordem; passa para o próximo se um estourou o limite do dia (429), não existe (404)
-    // ou está sobrecarregado (500/503: "high demand", comum no plano gratuito)
-    const modelos = String(env.MODELOS || 'gemini-flash-latest').split(',').map((s) => s.trim()).filter(Boolean);
-    let ultimo = null;
-    const falhas = [];   // "modelo status" de quem não respondeu: vai junto na resposta, para entender demoras
-    const prazo = Date.now() + ESPERA_MS;
-    for (const [i, modelo] of modelos.entries()) {
-      const corpo = paraGemini(mensagens, pedido.schema);
-      const resta = prazo - Date.now();
-      if (resta < 2000) { ultimo = 504; break; }
-      const espera = i < modelos.length - 1 ? Math.min(ESPERA_CURTA_MS, resta) : resta;
-      let r = await chamar(env, modelo, corpo, espera);
-      if (r.status === 400 && corpo.generationConfig.responseJsonSchema) {
-        // esquema recusado: pede só "responda em JSON" (a página confere cada mudança mesmo assim)
-        delete corpo.generationConfig.responseJsonSchema;
-        r = await chamar(env, modelo, corpo, espera);
-      }
-      if ([404, 429, 500, 503, 504].includes(r.status)) { ultimo = r.status; falhas.push(`${modelo} ${r.status}`); continue; }
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) return responder(502, { erro: `o Gemini respondeu ${r.status}` + (j.error && j.error.message ? `: ${String(j.error.message).slice(0, 160)}` : '') });
-      const c = (j.candidates || [])[0] || {};
-      const texto = ((c.content && c.content.parts) || []).map((p) => p.text || '').join('');
-      if (!texto) return responder(502, { erro: 'o Gemini não devolveu resposta' + (c.finishReason ? ` (${c.finishReason})` : '') });
-      return responder(200, { texto, modelo, falhas });
-    }
-    if (ultimo === 429) return responder(429, { erro: 'o limite gratuito do Gemini acabou por hoje — tente amanhã' });
-    if ([500, 503, 504].includes(ultimo)) return responder(503, { erro: 'o Gemini está sobrecarregado agora — tente de novo em instantes' });
-    return responder(502, { erro: 'nenhum modelo do Gemini disponível (confira MODELOS no wrangler.toml)' });
+    const r = await perguntar(env, () => paraGemini(mensagens, pedido.schema));
+    return r.erro ? responder(r.status, { erro: r.erro }) : responder(200, { texto: r.texto, modelo: r.modelo, falhas: r.falhas });
   },
 };
 
@@ -132,18 +106,4 @@ async function plano(req, env, id, responder) {
   const nova = { versao: versao + 1, em: new Date().toISOString() };
   await env.PLANOS.put(id, corpo.dados, { metadata: nova });
   return responder(200, nova);
-}
-
-/** Chama um modelo; se ele não responder a tempo (ou a rede falhar), devolve um 504 para tentar o próximo. */
-async function chamar(env, modelo, corpo, espera = ESPERA_MS) {
-  try {
-    return await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-      body: JSON.stringify(corpo),
-      signal: AbortSignal.timeout(espera),
-    });
-  } catch (e) {
-    return new Response(JSON.stringify({ error: { message: e.name } }), { status: 504 });
-  }
 }

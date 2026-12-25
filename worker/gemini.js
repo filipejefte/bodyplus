@@ -37,3 +37,56 @@ export function paraGemini(mensagens, schema) {
     generationConfig: { temperature: 0.2, responseMimeType: 'application/json', ...(schema ? { responseJsonSchema: schema } : {}) },
   };
 }
+
+// sobrecarregado, o Gemini às vezes trava em vez de dar erro: os primeiros modelos têm prazo curto
+// (respondem em 1–6 s quando estão bem), o último fica com o que sobrar, e o pedido todo não passa de ESPERA_MS
+const ESPERA_MS = 30000;
+const ESPERA_CURTA_MS = 12000;
+
+/** Pergunta aos modelos de MODELOS, na ordem. montar() faz um corpo novo por modelo. Devolve {status, texto, modelo, falhas} ou {status, erro}. */
+export async function perguntar(env, montar) {
+  // tenta os modelos na ordem; passa para o próximo se um estourou o limite do dia (429), não existe (404)
+  // ou está sobrecarregado (500/503: "high demand", comum no plano gratuito)
+  const modelos = String(env.MODELOS || 'gemini-flash-latest').split(',').map((s) => s.trim()).filter(Boolean);
+  let ultimo = null;
+  const falhas = [];   // "modelo status" de quem não respondeu: vai junto na resposta, para entender demoras
+  const prazo = Date.now() + ESPERA_MS;
+  for (const [i, modelo] of modelos.entries()) {
+    const corpo = montar();
+    const resta = prazo - Date.now();
+    if (resta < 2000) { ultimo = 504; break; }
+    const espera = i < modelos.length - 1 ? Math.min(ESPERA_CURTA_MS, resta) : resta;
+    let r = await chamar(env, modelo, corpo, espera);
+    if (r.status === 400 && corpo.generationConfig.responseJsonSchema) {
+      // esquema recusado: pede só "responda em JSON" (quem recebe confere mesmo assim). A temperatura sai junto:
+      // o Google avisou que modelos novos vão recusá-la, e os apelidos "-latest" trocam de modelo sozinhos
+      delete corpo.generationConfig.responseJsonSchema;
+      delete corpo.generationConfig.temperature;
+      r = await chamar(env, modelo, corpo, espera);
+    }
+    if ([404, 429, 500, 503, 504].includes(r.status)) { ultimo = r.status; falhas.push(`${modelo} ${r.status}`); continue; }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return { status: 502, erro: `o Gemini respondeu ${r.status}` + (j.error && j.error.message ? `: ${String(j.error.message).replaceAll(env.GEMINI_API_KEY, '…').slice(0, 160)}` : '') };
+    const c = (j.candidates || [])[0] || {};
+    const texto = ((c.content && c.content.parts) || []).map((p) => p.text || '').join('');
+    if (!texto) return { status: 502, erro: 'o Gemini não devolveu resposta' + (c.finishReason ? ` (${c.finishReason})` : '') };
+    return { status: 200, texto, modelo, falhas };
+  }
+  if (ultimo === 429) return { status: 429, erro: 'o limite gratuito do Gemini acabou por hoje — tente amanhã' };
+  if ([500, 503, 504].includes(ultimo)) return { status: 503, erro: 'o Gemini está sobrecarregado agora — tente de novo em instantes' };
+  return { status: 502, erro: 'nenhum modelo do Gemini disponível (confira MODELOS no wrangler.toml)' };
+}
+
+/** Chama um modelo; se ele não responder a tempo (ou a rede falhar), devolve um 504 para tentar o próximo. */
+async function chamar(env, modelo, corpo, espera) {
+  try {
+    return await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+      body: JSON.stringify(corpo),
+      signal: AbortSignal.timeout(espera),
+    });
+  } catch (e) {
+    return new Response(JSON.stringify({ error: { message: e.name } }), { status: 504 });
+  }
+}

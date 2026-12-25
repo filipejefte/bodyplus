@@ -176,10 +176,11 @@ notas      [{id, data, texto}]
    hexadecimais em `/plano/<id>`, então cada bloco ganha um id derivado do mesmo código.
 2. **Instalar no celular** (feito): manifesto e service worker, para ter ícone na tela inicial e uso sem
    internet.
-3. **Código de barras no iPhone.** O Safari não oferece leitor pronto (`BarcodeDetector`); deve
-   precisar de uma biblioteca [a testar].
-4. **Foto no assistente.** O Worker corta pedidos acima de 150 mil caracteres (`MAX_CORPO`); foto pede
-   limite próprio, e a página precisa avisar que a imagem vai para o Google.
+3. **Código de barras no iPhone** (feito): o Safari não oferece leitor pronto (`BarcodeDetector`). Foram
+   comparados zxing-wasm, zbar-wasm e quagga2 em imagens geradas; ficou o zxing-wasm, guardado em
+   `web/lib` e baixado só quando a câmera abre.
+4. **Foto no assistente.** O Worker corta pedidos acima de 150 mil caracteres (`MAX_CORPO`). A foto do
+   rótulo já tem rota e limite próprios (`/rotulo`); a foto do prato, na etapa 8, pode seguir o mesmo caminho.
 
 ## 6. Pesagem automática
 
@@ -202,6 +203,10 @@ leitura não apaga: assim todos os aparelhos recebem. O que foi feito à mão nu
 
 ## 7. Migração do MFP
 
+**Decidido em 25/12/2026: não migrar o diário.** Os registros antigos não mudam a
+meta nem o dia a dia. O que vale trazer entra pela própria página: as pesagens, pelo CSV da tela de peso,
+e as refeições salvas, montadas de novo. Fica abaixo o que foi levantado, caso mude de ideia.
+
 O diário para impressão devolve até 365 dias, item por item, com quantidade, medida e 8 valores
 (calorias, carboidratos, gorduras, proteínas, colesterol, sódio, açúcar, fibras). O peso sai da tela de
 medidas. O CSV oficial, por e-mail, cobre o mesmo conjunto por refeição; o formato não foi conferido.
@@ -220,8 +225,12 @@ migrado chega marcado como **não conferido**, com sugestão da TACO quando houv
    Testada com envios simulados; falta conferir num iPhone.
 4. **Diário** (construído em 24/12/2026): TACO, meus alimentos, recentes, refeições salvas, copiar, adição
    rápida, metas. Entrou junto a busca de industrializados no Open Food Facts, por botão.
-5. **Migração** do diário, dos alimentos e das refeições do MFP.
-6. **Código de barras** e criação pelo rótulo. A partir daqui dá para largar o MFP.
+5. **Migração** do MFP: dispensada (veja a seção 7).
+6. **Código de barras** e criação pelo rótulo (construídos em 25/12/2026): câmera, foto ou número digitado,
+   ficha do Open Food Facts e, quando ela falta, o formulário com o código guardado e leitura da tabela por
+   foto (Gemini, pelo Worker). De 119 produtos entre os mais vendidos de um supermercado, 70% tinham ficha
+   com calorias. Falta conferir num iPhone e medir o acerto do Gemini em rótulos reais.
+   A partir daqui dá para largar o MFP.
 7. **Meta por treino** e calorias do Garmin.
 8. **Assistente** por texto e foto; água, notas, micronutrientes, resumo semanal, receitas.
 

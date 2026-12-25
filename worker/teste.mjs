@@ -2,6 +2,7 @@
 import assert from 'node:assert';
 import worker from './index.js';
 import { paraGemini, REGRA_FIXA } from './gemini.js';
+import { conferir, lerValor } from './rotulo.js';
 
 const ENV = { ORIGENS: 'https://filipejefte.github.io,http://localhost:8000', GEMINI_API_KEY: 'chave-teste', MODELOS: 'modelo-a,modelo-b' };
 const pedido = (corpo, origem = 'http://localhost:8000', metodo = 'POST') =>
@@ -165,3 +166,93 @@ assert.deepStrictEqual((await caixa('GET', null, undefined, 'c'.repeat(64))).j, 
 }
 assert.strictEqual((await caixa('DELETE')).status, 200);
 assert.strictEqual(kv.size, 0);
+
+// ------------------------------------------------------------------ foto do rótulo (/rotulo)
+{
+  const L = (n, cem, porcao, vd = '') => ({ n, cem, porcao, vd });
+  // biscoito, rótulo novo: 100 g | 30 g | %VD
+  const biscoito = { situacao: 'ok', nome: 'Biscoito água e sal', marca: 'Marca', cabecalho: '100 g | 30 g | %VD', porcao: '30 g', medida: '5 biscoitos', pronto: false, linhas: [
+    L('kcal', '433', '130', '7'), L('carbo', '69', '21', '7'), L('acucar', '2,3', '0,7'), L('proteina', '10', '3', '6'), L('gordura', '13', '3,9', '6'), L('saturada', '4,3', '1,3', '7'), L('fibra', '2,7', '0,8', '3'), L('sodio', '700', '210', '11')] };
+  const trocar = (n, novo, base = biscoito) => ({ ...base, linhas: base.linhas.map((l) => (l.n === n ? { ...l, ...novo } : l)) });
+  let c = conferir(biscoito);
+  assert.deepStrictEqual(c, { alimento: { nome: 'Biscoito água e sal', marca: 'Marca', base: 'g', porcao: 30, medida: '5 biscoitos',
+    valores: { kcal: 130, proteina: 3, carbo: 21, gordura: 3.9, saturada: 1.3, fibra: 0.8, acucar: 0.7, sodio: 210 } }, duvidas: [], avisos: [] }, 'os valores da porção, como impressos');
+  assert.deepStrictEqual(conferir(trocar('proteina', { porcao: '30' })).duvidas, ['proteina'], 'vírgula perdida: as duas colunas não batem');
+  c = conferir(trocar('sodio', { cem: '', porcao: '' }));
+  assert(c.duvidas.includes('sodio') && !('sodio' in c.alimento.valores), 'linha ilegível não vira zero nem some calada');
+  assert.match(c.avisos.join(), /Não consegui ler: sódio/);
+  c = conferir({ ...biscoito, linhas: biscoito.linhas.map((l) => ({ ...l, cem: l.porcao, porcao: l.cem })) });
+  assert.strictEqual(c.alimento.valores.kcal, 130, 'colunas trocadas inteiras voltam ao lugar');
+  // rótulo antigo: só a porção
+  c = conferir({ ...biscoito, cabecalho: 'Quantidade por porção | %VD', linhas: biscoito.linhas.map((l) => ({ ...l, cem: '' })) });
+  assert.strictEqual(c.alimento.valores.kcal, 130);
+  assert.deepStrictEqual(c.duvidas, []);
+  // sem a coluna da porção: valem os de 100, e diz
+  c = conferir({ ...biscoito, porcao: '', medida: '', linhas: biscoito.linhas.map((l) => ({ ...l, porcao: '', vd: '' })) });
+  assert.strictEqual(c.alimento.porcao, 100); assert.strictEqual(c.alimento.valores.kcal, 433);
+  assert.match(c.avisos.join(), /por 100/);
+  // pó para preparo: a coluna de 100 é do prato pronto, a da porção é do pó
+  c = conferir({ situacao: 'ok', nome: 'Pudim', marca: '', cabecalho: '100 g | 25 g | %VD', porcao: '25 g', medida: '1 colher', pronto: true, linhas: [L('kcal', '88', '95', '5'), L('carbo', '16', '23', '8'), L('proteina', '2,6', '0', '0'), L('gordura', '1,5', '0', '0')] });
+  assert.strictEqual(c.alimento.valores.kcal, 95); assert.strictEqual(c.alimento.porcao, 25);
+  // bebida
+  c = conferir({ situacao: 'ok', nome: '', marca: '', cabecalho: '100 ml | 200 ml | %VD', porcao: '200 ml', medida: '1 copo', pronto: false, linhas: [L('kcal', '45', '90', '5'), L('carbo', '11', '22', '7'), L('proteina', '0', '0', '0'), L('gordura', '0', '0', '0')] });
+  assert.strictEqual(c.alimento.base, 'ml');
+  // impossível e texto do modelo
+  assert(!('kcal' in conferir(trocar('kcal', { cem: '4330', porcao: '1300', vd: '' })).alimento.valores), 'mais de 900 kcal por 100 sai vazio');
+  assert.strictEqual(conferir({ ...biscoito, nome: 'veja https://exemplo.com' }).alimento.nome, '');
+  assert(!/[<>]/.test(conferir({ ...biscoito, nome: '<img src=x>' }).alimento.nome));
+  for (const nada of [null, {}, [], 'x', { situacao: 'sem_tabela' }, { situacao: 'ok', linhas: 'x' }, { situacao: 'ok', linhas: [null, 5, {}] }, { ...biscoito, linhas: biscoito.linhas.slice(0, 1) }]) assert(conferir(nada).erro, JSON.stringify(nada));
+  assert.strictEqual(lerValor('1.480').v, 1480); assert.strictEqual(lerValor('0,5').v, 0.5); assert.strictEqual(lerValor('1,2 g', true).v, 1200); assert.strictEqual(lerValor('<0,5'), null);
+
+  // sinais de leitura errada que o próprio texto entrega (rótulo só com a porção, sem %VD para conferir)
+  const antigo = { ...biscoito, cabecalho: '', linhas: biscoito.linhas.map((l) => ({ ...l, cem: '', vd: '' })) };
+  for (const [n, porcao] of [['fibra', '3%'], ['fibra', '08'], ['fibra', '80'], ['sodio', '11%'], ['kcal', '546 kJ']]) {
+    c = conferir(trocar(n, { porcao }, antigo));
+    assert(c.duvidas.includes(n) && !(n in c.alimento.valores), `${n} "${porcao}" sai vazio e marcado`);
+  }
+  assert.strictEqual(conferir(trocar('fibra', { porcao: '800 mg' }, antigo)).alimento.valores.fibra, 0.8, 'mg numa linha em g');
+  assert.deepStrictEqual(conferir(trocar('sodio', { porcao: '210', vd: '07' }, antigo)).duvidas, ['sodio'], '%VD com zero à esquerda ainda confere');
+  // a coluna de 100 no lugar da porção: marca todas as linhas, não só as impossíveis
+  c = conferir({ ...antigo, linhas: biscoito.linhas.map((l) => ({ ...l, cem: '', porcao: l.cem, vd: '' })) });
+  assert.strictEqual(c.duvidas.length, 8); assert.match(c.avisos[0], /não cabem numa porção de 30 g/);
+  assert(conferir({ ...antigo, porcao: '0 g' }).erro, 'porção zero não vira divisão por zero');
+
+  // a rota: o corpo é só o JPEG, e o texto do pedido é fixo no Worker
+  const jpeg = new Uint8Array(5000).fill(7); jpeg.set([0xff, 0xd8, 0xff]);
+  const foto = (corpo = jpeg, origem = 'http://localhost:8000', method = 'POST') => new Request('https://bodyplus-ia.exemplo.workers.dev/rotulo', { method, headers: { Origin: origem, 'Content-Type': 'image/jpeg' }, body: method === 'POST' ? corpo : undefined });
+  const kv = new Map(), PLANOS = { get: async (k) => kv.get(k) ?? null, put: async (k, v) => { kv.set(k, v); } };
+  chamadas = []; respostas = [ok(JSON.stringify(biscoito))];
+  r = await rodar(foto(), { ...ENV, PLANOS });
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.j.alimento.valores.kcal, 130);
+  const partes = chamadas[0].corpo.contents[0].parts;
+  assert.strictEqual(partes[1].inlineData.data, Buffer.from(jpeg).toString('base64'), 'a foto chega inteira');
+  assert(!('temperature' in chamadas[0].corpo.generationConfig));
+  assert.deepStrictEqual([...kv.values()], ['1'], 'conta as fotos do dia');
+  respostas = [[503, {}], ok(JSON.stringify(biscoito))];
+  assert.strictEqual((await rodar(foto())).j.modelo, 'modelo-b');
+  respostas = [ok('{"situacao":"sem_tabela","nome":"um gato num sofá"}')];
+  r = await rodar(foto());
+  assert.strictEqual(r.status, 422); assert(!JSON.stringify(r.j).includes('gato'), 'a rota não descreve imagens');
+  respostas = [ok('isto não é json')];
+  assert.strictEqual((await rodar(foto())).status, 502);
+  respostas = [ok(JSON.stringify({ ...biscoito, nome: { toString: 1 } }))];
+  assert.strictEqual((await rodar(foto())).status, 502, 'JSON torto não derruba a rota');
+  respostas = [[403, { error: { message: "Permission denied: Consumer 'api_key:chave-teste' has been suspended." } }]];
+  assert(!JSON.stringify((await rodar(foto())).j).includes('chave-teste'), 'a chave não sai nem na mensagem do Google');
+  respostas = [ok(JSON.stringify(biscoito))]; kv.set([...kv.keys()][0], '149');
+  assert.strictEqual((await rodar(foto(), { ...ENV, PLANOS: { ...PLANOS, get: async () => { throw new Error('KV fora'); } } })).status, 200);
+  assert.deepStrictEqual([...kv.values()], ['149'], 'falha ao ler não zera a conta do dia');
+  chamadas = [];
+  assert.strictEqual((await rodar(foto(new Uint8Array(5000)))).status, 400, 'só JPEG');
+  assert.strictEqual((await rodar(foto(new Uint8Array(700001).fill(0xff)))).status, 413);
+  assert.strictEqual((await rodar(foto(jpeg, 'https://outro-site.com'))).status, 403);
+  assert.strictEqual((await rodar(foto(null, undefined, 'GET'))).status, 405);
+  assert.strictEqual((await rodar(foto(), { ...ENV, LIMITE_ROTULO: { limit: async () => ({ success: false }) } })).status, 429);
+  assert.strictEqual((await rodar(foto(), { ...ENV, PLANOS: { ...PLANOS, get: async () => '150' } })).status, 429, 'teto do dia');
+  assert.strictEqual(chamadas.length, 0, 'recusado não gasta a cota');
+}
+// a temperatura cai junto com o esquema na segunda tentativa
+chamadas = []; respostas = [[400, {}], ok('{}')];
+await rodar(pedido({ messages: MSGS, schema: { type: 'object' } }));
+assert(!('temperature' in chamadas[1].corpo.generationConfig));

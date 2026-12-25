@@ -196,6 +196,19 @@ const C = require('./alimentos.js');
   assert.strictEqual(C.doOff({ ...p, nutrition_data_per: '100ml', serving_quantity_unit: 'ml' }).base, 'ml');
   for (const ruim of [null, {}, { ...p, nutriments: undefined }, { ...p, code: '<img>' }, { ...p, nutriments: { 'energy-kcal_100g': 5000 } }, { ...p, product_name: '', product_name_pt: '' }]) assert.strictEqual(C.doOff(ruim), null);
   assert(!('sodio' in C.doOff({ ...p, nutriments: { ...p.nutriments, sodium_100g: 308 } }).por100), 'sódio impossível fica desconhecido');
+  // código de barras: digitado ou lido, do jeito que o Open Food Facts guarda (o id do alimento depende disso)
+  const cod = (t) => C.lerCodigo(t).codigo;
+  assert.strictEqual(cod('7896294901580'), '7896294901580');
+  assert.strictEqual(cod(' 7896 2949-01580 '), '7896294901580');
+  assert.strictEqual(cod('17896294901587'), '7896294901580', 'caixa fechada → o produto de dentro');
+  assert.strictEqual(cod('036000291452'), '0036000291452', 'UPC-A ganha o zero');
+  assert.strictEqual(cod('0036000291452'), '0036000291452', 'e o leitor já entrega com ele');
+  assert.strictEqual(cod('78905498'), '78905498', 'EAN-8');
+  for (const ruim of ['', null, 'abc', '7896294901581', '789629490158', '789629490158012', '<img>']) assert(C.lerCodigo(ruim).erro && !cod(ruim), String(ruim));
+  assert.match(C.lerCodigo('2000000000008').erro, /própria loja/);
+  assert.deepStrictEqual(C.rascunhoOff('7896294901580', { product_name: 'Biscoito', brands: 'marca-x,outra' }),
+    { id: 'alimento:off-7896294901580', nome: 'Biscoito', marca: 'Marca x', fonte: 'meu', codigo: '7896294901580', base: 'g', por100: {}, medidas: [] });
+  assert.strictEqual(C.rascunhoOff('78905498').nome, '');
   assert.strictEqual(C.consultaOff('Whey (90%) OR code:*'), 'whey 90 code countries:"en:brazil"');
   assert(C.estranho({ kcal: 100, proteina: 80, carbo: 5, gordura: 2 }) && !C.estranho(por('taco:3').por100));
 }

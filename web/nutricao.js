@@ -10,7 +10,7 @@
  */
 (function () {
   'use strict';
-  const A = window.BodyApp, R = window.BodyRegistros, C = window.BodyAlimentos;
+  const A = window.BodyApp, R = window.BodyRegistros, C = window.BodyAlimentos, K = window.BodyCamera;
   const $ = (s) => document.querySelector(s);
   const MACROS = ['proteina', 'carbo', 'gordura'];
   const NOMES_PADRAO = ['Café da manhã', 'Almoço', 'Jantar', 'Lanches', '', ''];
@@ -20,7 +20,7 @@
   const PRINCIPAIS = C.NUTRIENTES.slice(0, 4), OUTROS = C.NUTRIENTES.slice(4);
 
   const hoje = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
-  const UI = { data: hoje(), seguirHoje: true, refeicao: 'r1', aba: 'recentes', passo: 'lista', postos: 0, off: null, vezOff: 0 };
+  const UI = { data: hoje(), seguirHoje: true, refeicao: 'r1', aba: 'recentes', passo: 'lista', postos: 0, off: null, vezOff: 0, foto: null };
   let tabela = [], porId = new Map(), erroTabela = '';
 
   // ------------------------------------------------------------------ utilidades
@@ -154,6 +154,7 @@
   // ------------------------------------------------------------------ janela de adicionar
   const dlg = $('#comida');
   function passo(nome, titulo) {
+    K.fechar(); clearTimeout(UI.demora); pararFoto();   // trocar de tela solta a câmera e desiste da foto que estava sendo lida
     UI.passo = nome;
     dlg.querySelectorAll('[data-passo]').forEach((p) => { p.hidden = p.dataset.passo !== nome; });
     $('#comida-titulo').textContent = titulo;
@@ -199,10 +200,16 @@
     return el('li', {}, abre, mais);
   }
   /** Itens de uma refeição salva com os valores de hoje de cada alimento (a cópia só vale se o alimento sumiu). */
-  const atualizados = (itens) => itens.map((i) => { const a = i.alimento && alimento(i.alimento); return a && C.ehNum(i.g) ? { ...i, nome: a.nome, marca: a.marca || '', por100: a.por100 } : i; });
+  const atualizados = (itens) => itens.map((i) => { const a = i.alimento && alimento(i.alimento); return a && C.ehNum(i.g) ? { ...i, nome: a.nome, marca: a.marca || '', fonte: a.fonte, base: a.base, por100: a.por100 } : i; });
+
+  /** Só números na busca (digitados, ou postos pelo leitor): é um código de barras. */
+  const ehCodigo = (txt) => /^\d[\d\s.-]{6,}$/.test(txt);
+  const guardadoPor = (codigo) => (codigo && R.um('alimento:off-' + codigo)) || null;
+  const rotuloOff = () => (ehCodigo($('#comida-busca').value.trim()) ? 'Procurar o código' : 'Buscar industrializados');
 
   function renderLista() {
-    const txt = $('#comida-busca').value.trim(), buscando = C.semAcento(txt).length >= 2, usos = ultimoUso();
+    const txt = $('#comida-busca').value.trim(), buscando = C.semAcento(txt).length >= 2, usos = ultimoUso(), numeros = ehCodigo(txt);
+    if (!$('#comida-off-buscar').disabled) $('#comida-off-buscar').textContent = rotuloOff();
     $('#comida-abas').hidden = buscando;
     $('#comida-off').hidden = !buscando;
     dlg.querySelectorAll('[data-aba]').forEach((b) => { const on = b.dataset.aba === UI.aba; b.classList.toggle('ativo', on); b.setAttribute('aria-pressed', String(on)); });
@@ -210,14 +217,14 @@
     if (buscando) {
       const quantas = new Map(); R.lista('diario').forEach((i) => quantas.set(i.alimento, (quantas.get(i.alimento) || 0) + 1));
       const indice = [...R.lista('alimento').filter((a) => a.por100), ...tabela].map((a) => C.indexar(a));
-      const refs = C.buscar(refeicoesSalvas().map((r) => C.indexar(r)), txt), achados = C.buscar(indice, txt, quantas);
+      const refs = C.buscar(refeicoesSalvas().map((r) => C.indexar(r)), txt), achados = numeros ? [guardadoPor(C.lerCodigo(txt).codigo)].filter(Boolean) : C.buscar(indice, txt, quantas);
       linhas = [...refs.map(linhaRefeicao), ...achados.map((a) => linhaAlimento(alimento(a.id) || a, usos.get(a.id)))];
-      if (UI.off && UI.off.txt === txt) {
+      if (UI.off && UI.off.txt === txt && !(numeros && achados.length)) {
         const novos = UI.off.lista.filter((a) => !achados.some((b) => b.id === a.id));
         linhas.push(...novos.map((a) => linhaAlimento(R.um(a.id) || a, usos.get(a.id))));
-        nota = UI.off.erro ? `Não consegui buscar os industrializados: ${UI.off.erro}.` : novos.length ? '' : 'O Open Food Facts não trouxe nada com esse nome. Crie pelo rótulo.';
+        nota = UI.off.nota || (UI.off.erro ? `Não consegui buscar os industrializados: ${UI.off.erro}.` : novos.length ? '' : 'O Open Food Facts não trouxe nada com esse nome. Crie pelo rótulo.');
       }
-      nota = nota || erroTabela || (linhas.length ? '' : 'Nada com esse nome. Procure nos industrializados ou crie pelo rótulo.');
+      nota = nota || (numeros ? '' : erroTabela) || (linhas.length ? '' : numeros ? 'Código de barras: toque em Procurar o código.' : 'Nada com esse nome. Procure nos industrializados ou crie pelo rótulo.');
     } else if (UI.aba === 'recentes') {
       linhas = C.recentes(R.lista('diario'), UI.refeicao, hoje()).map((i) => linhaAlimento(alimentoDo(i), i));
       nota = linhas.length ? '' : 'O que você usar aparece aqui, com a última quantidade. Comece pela busca.';
@@ -268,12 +275,93 @@
   }
   async function buscarOff() {
     const b = $('#comida-off-buscar'), txt = $('#comida-busca').value.trim();
+    if (ehCodigo(txt)) { await buscarCodigo(b, txt); return; }
+    const minha = UI.busca = {};               // a última busca iniciada é a dona do botão e do resultado
     b.disabled = true; b.textContent = 'Buscando…';
     let r;
     try { r = { txt, lista: await C.buscarOff(txt), erro: '' }; } catch (e) { r = { txt, lista: [], erro: e.message }; }
-    b.disabled = false; b.textContent = 'Buscar industrializados';
+    if (UI.busca !== minha) return;
+    b.disabled = false; b.textContent = rotuloOff();
     UI.off = r;
     if (dlg.open && UI.passo === 'lista') renderLista();
+  }
+
+  /** Código → alimento já guardado (sem pedir nada), ficha com calorias, ou o formulário do rótulo com o código anotado. */
+  async function buscarCodigo(b, txt) {
+    const { codigo, erro } = C.lerCodigo(txt), nota = (o) => { UI.off = { txt, lista: [], ...o }; renderLista(); };
+    const minha = UI.busca = {};
+    b.disabled = false; UI.off = null;         // solta o botão de uma busca por nome que ficou para trás, e esquece a falha anterior
+    if (erro) { nota({ nota: erro }); return; }
+    const abrir = (a) => abrirQuantidade(a, ultimoUso().get(a.id)), guardado = guardadoPor(codigo);
+    if (guardado) { abrir(guardado); return; }
+    const vez = (UI.vezOff += 1), ref = UI.refeicao;
+    let a, falha = '';
+    b.disabled = true; b.textContent = 'Procurando…';
+    $('#comida-nota').textContent = `Procurando o código ${codigo}…`;
+    try { a = await C.porCodigo(codigo); } catch (e) { falha = e.message; }
+    if (UI.busca !== minha) return;
+    b.disabled = false; b.textContent = rotuloOff();
+    if (vez !== UI.vezOff || !dlg.open || UI.passo !== 'lista' || ref !== UI.refeicao || txt !== $('#comida-busca').value.trim()) return;
+    if (falha) nota({ nota: `Não consegui procurar o código: ${falha}. Tente de novo ou crie pelo rótulo.` });
+    else if (a.fonte === 'off') abrir(a);
+    else abrirCriar(a, 'O Open Food Facts não tem a ficha completa deste código. Preencha pelo rótulo uma vez; na próxima, ele já aparece.');
+  }
+
+  // ------------------------------------------------------------------ ler o código de barras
+  const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const ERROS_CAMERA = {
+    negada: () => (instalado() ? 'O Body+ está sem acesso à câmera. Toque em Tentar de novo e em Permitir. Se a pergunta não aparecer, feche o app por completo e abra de novo.'
+      : 'A câmera está bloqueada para este site. Libere nas permissões do site e tente de novo.') + ' Você também pode usar uma foto.',
+    semCamera: () => 'Não encontrei uma câmera neste aparelho. Escolha uma foto ou digite o número.',
+    ocupada: () => 'A câmera não respondeu. Feche outros apps que a usam e tente de novo.',
+    semLeitor: () => 'O leitor não baixou. Confira a conexão e tente de novo, ou digite o número.',
+    outro: () => 'Não consegui abrir a câmera. Use uma foto ou digite o número.',
+  };
+  const notaCodigo = (txt) => { $('#codigo-nota').textContent = txt; };
+  function abrirCodigo() {
+    $('#codigo-n').value = ''; $('#codigo-erro').textContent = '';
+    passo('codigo', 'Ler código de barras');
+    ligarCamera();
+  }
+  /** O que a tela mostra em cada estado da câmera (os de web/camera.js). */
+  function estadoCamera(estado, detalhe) {
+    const luz = $('#codigo-luz'), denovo = $('#codigo-denovo');
+    clearTimeout(UI.demora);
+    $('#codigo-palco').dataset.estado = estado;
+    denovo.hidden = estado === 'pedindo' || estado === 'lendo' || detalhe === 'semCamera';
+    denovo.textContent = estado === 'parada' ? 'Ligar a câmera de novo' : 'Tentar de novo';
+    luz.hidden = estado !== 'lendo' || !detalhe;
+    luz.setAttribute('aria-pressed', 'false');
+    notaCodigo(detalhe === 'baixando' ? 'Preparando o leitor…' : estado === 'pedindo' ? 'Permita o uso da câmera. A imagem do código não sai do aparelho.'
+      : estado === 'lendo' ? 'Aponte para o código de barras, a uns 25 cm. Se embaçar, afaste um pouco.'
+      : estado === 'parada' ? 'A câmera foi pausada.' : ERROS_CAMERA[detalhe]());
+    if (estado === 'lendo') UI.demora = setTimeout(() => notaCodigo('Ainda não consegui ler. Tente com mais luz, use uma foto ou digite o número.'), 10000);
+  }
+  const ligarCamera = () => { UI.fotoCodigo = null; K.abrir($('#codigo-palco'), acheiCodigo, estadoCamera); };   // uma foto ainda em leitura não vale mais
+  const pausarCamera = () => { if (K.fechar()) estadoCamera('parada'); };
+  /** O código vai para o campo de busca: se nada for achado, ele continua à vista e Criar alimento já o aproveita. */
+  function acheiCodigo(codigo) {
+    if (!dlg.open || UI.passo !== 'codigo') return;
+    $('#comida-busca').value = codigo;
+    voltarLista();
+    buscarOff();
+  }
+  async function codigoDaFoto(e) {
+    const arquivo = e.target.files[0];
+    e.target.value = '';
+    if (!arquivo) return;
+    pausarCamera();
+    UI.fotoCodigo = arquivo;
+    let codigo = null, erro = 'Não achei o código nessa foto. Aproxime o código, evite reflexo e tente de novo.';
+    notaCodigo('Lendo a foto…');
+    try { codigo = await K.lerFoto(arquivo); } catch (x) { erro = x.message; }
+    if (UI.fotoCodigo !== arquivo || !dlg.open || UI.passo !== 'codigo') return;
+    if (codigo) acheiCodigo(codigo); else notaCodigo(erro);
+  }
+  function codigoDigitado() {
+    const txt = $('#codigo-n').value.trim(), { erro } = C.lerCodigo(txt);
+    $('#codigo-erro').textContent = erro || '';
+    if (erro) $('#codigo-n').focus(); else acheiCodigo(txt);
   }
 
   const opcoesRefeicao = (sel, valor) => {
@@ -291,10 +379,10 @@
     $('#qtd-nova-nome').value = ''; $('#qtd-nova-g').value = '';
     $('#qtd-nova-base').textContent = a.base;
     $('#qtd-erro').textContent = '';
-    $('#qtd-fonte').textContent = [a.marca, FONTE[a.fonte]].filter(Boolean).join(' · ');
+    $('#qtd-fonte').textContent = [a.marca, FONTE[a.fonte], a.codigo && 'código ' + a.codigo].filter(Boolean).join(' · ');
     opcoesRefeicao($('#qtd-refeicao'), UI.editando ? UI.editando.refeicao : UI.refeicao);
     $('#qtd-apagar').hidden = !UI.editando;
-    $('#qtd-editar').hidden = !!UI.editando || !R.um(a.id);
+    $('#qtd-editar').hidden = !!UI.editando || !(a.codigo || R.um(a.id));
     $('#qtd-salvar').textContent = UI.editando ? 'Salvar' : 'Adicionar';
     const ruim = C.estranho(a.por100), off = a.fonte === 'off';
     $('#qtd-aviso').hidden = !ruim && !off;
@@ -432,17 +520,69 @@
     } catch (e) { falhou(e); }
   }
 
-  function abrirCriar(a) {
+  // ------------------------------------------------------------------ foto do rótulo
+  /** Desiste da foto em leitura: trocou de tela, ou começou a digitar os valores. */
+  function pararFoto() {
+    if (UI.foto) UI.foto.abort();
+    UI.foto = null;
+    $('#criar-foto').disabled = false; $('#criar-foto').textContent = 'Preencher com uma foto da tabela';
+  }
+  const marcarDuvidas = (ks) => C.NUTRIENTES.forEach(([k]) => $('#criar-' + k).closest('.campo').classList.toggle('duvida', ks.includes(k)));
+  /** A foto reduzida vai para o Worker, que pergunta ao Gemini e confere as contas. Nada é salvo aqui: a pessoa confere os campos. */
+  async function lerRotulo(e) {
+    const arquivo = e.target.files[0], nota = (txt) => { $('#criar-foto-nota').textContent = txt; };
+    e.target.value = '';
+    if (!arquivo) return;
+    pararFoto();
+    const minha = UI.foto = new AbortController();
+    $('#criar-foto').disabled = true; $('#criar-foto').textContent = 'Lendo a foto…';
+    nota('Costuma levar alguns segundos.');
+    let r = {}, erro = '', prazo;
+    try {
+      const foto = await K.encolher(arquivo);
+      if (UI.foto !== minha) return;
+      prazo = setTimeout(() => minha.abort(), 35000);
+      const resp = await fetch(A.WORKER + '/rotulo', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: foto, signal: minha.signal });
+      r = await resp.json().catch(() => ({}));
+      if (!resp.ok || !r.alimento) erro = `Não deu para usar a foto: ${r.erro || 'o servidor respondeu ' + resp.status}.`;
+    } catch (x) {
+      erro = minha.signal.aborted ? 'A leitura demorou demais. Tente de novo ou digite os valores.' : x instanceof TypeError ? 'Sem conexão para ler a foto. Digite os valores ou tente de novo.' : x.message;
+    } finally { clearTimeout(prazo); }
+    if (UI.foto !== minha) return;
+    pararFoto();
+    if (erro) { nota(erro); return; }
+    const a = r.alimento, duvidas = r.duvidas || [];
+    if (!$('#criar-nome').value.trim()) $('#criar-nome').value = a.nome || '';
+    if (!$('#criar-marca').value.trim()) $('#criar-marca').value = a.marca || '';
+    $('#criar-porcao').value = paraCampo(a.porcao);
+    $('#criar-base').value = a.base === 'ml' ? 'ml' : 'g';
+    $('#criar-medida').value = a.medida || '';
+    // a porção pode ser outra: manter o número antigo erraria a conta. Esvazia, e diz
+    const sairam = C.NUTRIENTES.filter(([k]) => $('#criar-' + k).value.trim() && !C.ehNum(a.valores[k])).map(([, nome]) => nome.toLowerCase());
+    C.NUTRIENTES.forEach(([k]) => { $('#criar-' + k).value = paraCampo(a.valores[k]); });
+    marcarDuvidas(duvidas);
+    $('#criar-erro').textContent = '';
+    nota(['Confira cada número com o rótulo antes de salvar.', duvidas.length ? 'Comece pelos marcados com "confira".' : '', ...(r.avisos || []),
+      sairam.length ? `Ficaram vazios, porque não vieram da foto: ${sairam.join(', ')}.` : ''].filter(Boolean).join(' '));
+  }
+
+  /** Editar um alimento guardado, ou criar: do zero ou a partir de `a`, que ainda não foi guardado (ficha ou rascunho de um código). */
+  function abrirCriar(a, aviso) {
+    const existe = !!a && !!R.um(a.id);
     UI.criando = a || null;
-    $('#criar-nome').value = a ? a.nome : $('#comida-busca').value.trim();
+    $('#criar-aviso').textContent = [aviso, a && a.codigo ? `Código ${a.codigo}.` : ''].filter(Boolean).join(' ');
+    const busca = $('#comida-busca').value.trim();
+    $('#criar-nome').value = a ? a.nome : ehCodigo(busca) ? '' : busca;   // código recusado não é nome
     $('#criar-marca').value = a ? a.marca || '' : '';
     $('#criar-porcao').value = '100';
     $('#criar-base').value = a ? a.base : 'g';
     $('#criar-medida').value = '';
     C.NUTRIENTES.forEach(([k]) => { $('#criar-' + k).value = a ? paraCampo(a.por100[k]) : ''; });
     $('#criar-erro').textContent = '';
-    $('#criar-apagar').hidden = !a;
-    passo('criar', a ? 'Editar alimento' : 'Criar alimento');
+    $('#criar-foto-nota').textContent = '';
+    marcarDuvidas([]);
+    $('#criar-apagar').hidden = !existe;
+    passo('criar', existe ? 'Editar alimento' : 'Criar alimento');
     $('#criar-nome').focus();
   }
   async function salvarCriar() {
@@ -453,11 +593,13 @@
       : l.v.kcal * 100 / porcao > 930 ? ['Nenhum alimento passa de 900 kcal por 100. Confira a porção e as calorias.', '#criar-kcal'] : null;
     erro.textContent = ruim ? ruim[0] : '';
     if (ruim) { $(ruim[1]).focus(); return; }
-    const antes = UI.criando && R.um(UI.criando.id), por100 = C.por100DoRotulo(l.v, porcao);
+    const antes = UI.criando && R.um(UI.criando.id), de = antes || UI.criando || {}, por100 = C.por100DoRotulo(l.v, porcao);
     if (C.estranho(por100) && !confirm(`Os macros somam ${kcal(C.kcalDosMacros(l.v))} kcal, e você digitou ${kcal(l.v.kcal)}. Salvar assim mesmo?`)) return;
     // "2 fatias" numa porção de 50 g → medida "fatia" de 25 g não dá para adivinhar no plural: guarda como está escrito
-    const m = $('#criar-medida').value.trim().replace(/^1\s+/, ''), medidas = m ? [...((antes && antes.medidas) || []).filter((x) => x.nome !== m), { nome: m, g: porcao }] : (antes && antes.medidas) || [];
-    const a = { ...(antes || {}), id: antes ? antes.id : 'alimento:' + A.novoId(), tipo: 'alimento', nome, marca: $('#criar-marca').value.trim(), fonte: antes ? antes.fonte : 'meu', base, por100, medidas };
+    // a do rótulo vem primeiro, para ser a sugerida; sem nome, corrige a "porção" que a ficha trazia
+    const velhas = de.medidas || [], m = $('#criar-medida').value.trim().replace(/^1\s+/, '') || (de.codigo && porcao !== 100 && velhas.some((x) => x.nome === 'porção') ? 'porção' : '');
+    const medidas = m ? [{ nome: m, g: porcao }, ...velhas.filter((x) => x.nome !== m)] : velhas;
+    const a = { ...de, id: de.id || 'alimento:' + A.novoId(), tipo: 'alimento', nome, marca: $('#criar-marca').value.trim(), fonte: 'meu', base, por100, medidas };
     try {
       await R.salvar(a);
       A.toast(antes ? 'Alimento atualizado. Os dias que já passaram não mudam.' : 'Alimento criado.', 4000);
@@ -640,12 +782,31 @@
   }
   document.addEventListener('close', () => { if (UI.seguirHoje && UI.data !== hoje()) render(); }, true);
   $('#comida-busca').addEventListener('input', renderLista);
-  $('#comida-busca').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+  $('#comida-busca').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (ehCodigo(e.target.value.trim()) && !$('#comida-off-buscar').disabled) buscarOff();
+  });
   $('#comida-abas').addEventListener('click', (e) => { const b = e.target.closest('[data-aba]'); if (b) { UI.aba = b.dataset.aba; renderLista(); } });
   $('#comida-off-buscar').addEventListener('click', buscarOff);
   $('#comida-voltar').addEventListener('click', voltarLista);
   $('#comida-rapida').addEventListener('click', () => abrirRapida());
-  $('#comida-criar').addEventListener('click', () => abrirCriar());
+  $('#comida-criar').addEventListener('click', () => {
+    const txt = $('#comida-busca').value.trim(), { codigo } = ehCodigo(txt) ? C.lerCodigo(txt) : {};
+    if (codigo) abrirCriar(guardadoPor(codigo) || C.rascunhoOff(codigo)); else abrirCriar();
+  });
+  $('#comida-codigo').addEventListener('click', abrirCodigo);
+  $('#codigo-denovo').addEventListener('click', () => { $('#comida-titulo').focus(); ligarCamera(); });
+  $('#codigo-luz').addEventListener('click', async (e) => {
+    const b = e.currentTarget, ligar = b.getAttribute('aria-pressed') !== 'true';
+    if (await K.ajustar({ torch: ligar })) b.setAttribute('aria-pressed', String(ligar));
+  });
+  $('#codigo-foto').addEventListener('click', () => { pausarCamera(); $('#codigo-arquivo').click(); });   // a câmera do aparelho pode precisar da mesma lente
+  $('#codigo-arquivo').addEventListener('change', codigoDaFoto);
+  $('#codigo-form').addEventListener('submit', (e) => { e.preventDefault(); codigoDigitado(); });
+  $('#codigo-n').addEventListener('input', () => { $('#codigo-erro').textContent = ''; });
+  dlg.addEventListener('close', () => { K.fechar(); clearTimeout(UI.demora); pararFoto(); });
+  addEventListener('pagehide', pausarCamera);
   $('#comida-pronto').addEventListener('click', () => dlg.close());
   $('#qtd-form').addEventListener('submit', umaVez(salvarQuantidade));
   $('#qtd-form').addEventListener('input', () => { $('#qtd-erro').textContent = ''; previa(); });
@@ -657,11 +818,19 @@
     if (e.target.value === 'nova') $('#qtd-nova-nome').focus();
     previa();
   });
-  $('#qtd-editar').addEventListener('click', () => abrirCriar(R.um(UI.alimento.id)));
+  $('#qtd-editar').addEventListener('click', () => abrirCriar(R.um(UI.alimento.id) || UI.alimento));
   $('#qtd-apagar').addEventListener('click', tirarItem);
   $('#rapida-form').addEventListener('submit', umaVez(salvarRapida));
   $('#rapida-apagar').addEventListener('click', tirarItem);
   $('#criar-form').addEventListener('submit', umaVez(salvarCriar));
+  $('#criar-foto').addEventListener('click', () => $('#criar-arquivo').click());
+  $('#criar-arquivo').addEventListener('change', lerRotulo);
+  $('#criar-form').addEventListener('input', (e) => {
+    if (e.target.matches('#criar-nome, #criar-marca, #criar-arquivo')) return;
+    const campo = e.target.closest('.duvida');
+    if (campo) campo.classList.remove('duvida');
+    if (UI.foto) { pararFoto(); $('#criar-foto-nota').textContent = 'Parei de ler a foto: valem os números que você digitar.'; }
+  });
   $('#criar-apagar').addEventListener('click', apagarAlimento);
   $('#refeicao-adicionar').addEventListener('click', async (e) => {
     e.target.disabled = true;
@@ -687,6 +856,6 @@
   $('#calculo').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); calcular(); } });
 
   document.addEventListener('bodyplus:registros', () => { medidasPor = null; render(); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') render(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') render(); else pausarCamera(); });
   R.pronto.then(() => { render(); $('#nutri-sem-guardar').hidden = R.guardando(); });
 })();

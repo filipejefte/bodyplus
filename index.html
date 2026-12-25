@@ -27,6 +27,7 @@
     <symbol id="i-conversa" viewBox="0 0 24 24"><path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 19 17H10l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5V7A1.5 1.5 0 0 1 5 5.5z"/><path d="M12 8.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></symbol>
     <symbol id="i-aviso" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.2M12 17h.01"/></symbol>
     <symbol id="i-seta-baixo" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-codigo" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M8 8.5v7M11 8.5v7M13.5 8.5v7M16 8.5v7"/></symbol>
     <symbol id="i-nuvem" viewBox="0 0 24 24"><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.7 4.7 0 0 0 7 18.5z"/></symbol>
   </svg>
 
@@ -396,7 +397,10 @@
     <h2 id="comida-titulo" tabindex="-1"></h2>
 
     <div data-passo="lista">
-      <label class="campo comida-busca"><span class="sr">Buscar alimento</span><input type="search" id="comida-busca" placeholder="Buscar alimento" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search"></label>
+      <div class="comida-topo">
+        <label class="campo comida-busca"><span class="sr">Buscar alimento</span><input type="search" id="comida-busca" placeholder="Buscar alimento" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search"></label>
+        <button class="btn btn-claro" type="button" id="comida-codigo"><svg class="ic" aria-hidden="true"><use href="#i-codigo"/></svg>Ler código</button>
+      </div>
       <div class="segmentado" id="comida-abas" role="group" aria-label="O que mostrar">
         <button type="button" data-aba="recentes">Recentes</button>
         <button type="button" data-aba="refeicoes">Refeições</button>
@@ -407,13 +411,29 @@
       <ul class="comida-lista" id="comida-lista"></ul>
       <div id="comida-off" hidden>
         <button class="btn btn-claro btn-cheio" type="button" id="comida-off-buscar">Buscar industrializados</button>
-        <p class="nota">Procura no <a href="https://br.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, base aberta feita por voluntários (licença ODbL). O texto da busca e o código do produto que você abrir vão para lá.</p>
+        <p class="nota">Procura no Open Food Facts (br.openfoodfacts.org), base aberta feita por voluntários (licença ODbL). O texto da busca e o código do produto que você abrir vão para lá.</p>
       </div>
       <div class="comida-pe">
         <button class="btn-mini" type="button" id="comida-rapida">Adição rápida</button>
         <button class="btn-mini" type="button" id="comida-criar">Criar alimento</button>
         <button class="btn btn-primario" type="button" id="comida-pronto" hidden></button>
       </div>
+    </div>
+
+    <div data-passo="codigo" hidden>
+      <div class="palco" id="codigo-palco"><i class="palco-mira" aria-hidden="true"></i><button class="btn btn-claro" type="button" id="codigo-denovo" hidden></button></div>
+      <p class="nota" id="codigo-nota" role="status"></p>
+      <div class="palco-acoes">
+        <button class="btn btn-claro" type="button" id="codigo-foto">Usar uma foto</button>
+        <button class="btn btn-claro" type="button" id="codigo-luz" aria-pressed="false" hidden>Lanterna</button>
+        <input type="file" id="codigo-arquivo" accept="image/*" hidden>
+      </div>
+      <form id="codigo-form" class="codigo-form" novalidate>
+        <label class="campo"><span>Ou digite o número das barras</span><input id="codigo-n" inputmode="numeric" maxlength="20" autocomplete="off" enterkeyhint="search" aria-describedby="codigo-erro"></label>
+        <button class="btn btn-claro">Procurar</button>
+      </form>
+      <p class="peso-erro" id="codigo-erro" role="alert"></p>
+      <p class="nota">O número vai para o Open Food Facts, que devolve a ficha do produto.</p>
     </div>
 
     <form data-passo="quantidade" id="qtd-form" novalidate hidden>
@@ -450,9 +470,16 @@
     </form>
 
     <form data-passo="criar" id="criar-form" novalidate hidden>
-      <p class="dica">Copie do rótulo: a quantidade da porção e os valores dela.</p>
+      <p class="aviso-codigo" id="criar-aviso"></p>
+      <div class="criar-foto">
+        <button class="btn btn-claro btn-cheio" type="button" id="criar-foto">Preencher com uma foto da tabela</button>
+        <input type="file" id="criar-arquivo" accept="image/*" hidden>
+        <p id="criar-foto-nota" role="status"></p>
+        <p class="nota">Enquadre só a tabela, de perto e sem reflexo. A foto vai para o Gemini, do Google, que pode usá-la para melhorar os produtos dele, com revisão por pessoas. O Body+ não guarda a foto.</p>
+      </div>
+      <p class="dica">Ou copie do rótulo: a quantidade da porção e os valores dela.</p>
       <div class="qtd-grade">
-        <label class="campo"><span>Nome</span><input id="criar-nome" maxlength="90" autocomplete="off"></label>
+        <label class="campo"><span>Nome</span><input id="criar-nome" maxlength="90" autocomplete="off" aria-describedby="criar-aviso"></label>
         <label class="campo"><span>Marca <small>(opcional)</small></span><input id="criar-marca" maxlength="60" autocomplete="off"></label>
         <label class="campo"><span>Porção do rótulo</span><input id="criar-porcao" inputmode="decimal" autocomplete="off"></label>
         <label class="campo"><span>Em</span><select id="criar-base"><option value="g">gramas (g)</option><option value="ml">mililitros (ml)</option></select></label>
@@ -571,6 +598,7 @@
   <script src="web/registros.js"></script>
   <script src="web/peso.js"></script>
   <script src="web/alimentos.js"></script>
+  <script src="web/camera.js"></script>
   <script src="web/nutricao.js"></script>
   <script src="web/nuvem.js"></script>
   <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});</script>

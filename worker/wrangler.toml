@@ -23,6 +23,15 @@ namespace_id = "1001"
   limit = 6
   period = 60
 
+# fotos de rótulo por pessoa (por IP): cada uma gasta bem mais da cota do Gemini que uma pergunta
+[[ratelimits]]
+name = "LIMITE_ROTULO"
+namespace_id = "1003"
+
+  [ratelimits.simple]
+  limit = 4
+  period = 60
+
 # Nuvem: planos cifrados (veja "Nuvem" no README). Criar uma vez e colar o id:
 #   npx wrangler kv namespace create PLANOS
 [[kv_namespaces]]

@@ -160,6 +160,9 @@
   const texto = (v, max) => String(Array.isArray(v) ? v[0] || '' : v || '').replace(/^[a-z]{2}:/, '').replace(/\s+/g, ' ').trim().slice(0, max);
   /** Só palavras (a busca de lá entende operadores) e só produtos vendidos no Brasil. */
   const consultaOff = (txt) => `${semAcento(txt).split(/[^a-z0-9]+/).filter((w) => w && !['and', 'or', 'not'].includes(w)).join(' ')} countries:"en:brazil"`;
+  const marcaOff = (p) => texto(p.brands, 60).split(',')[0].replace(/-/g, ' ').trim().replace(/^./, (c) => c.toUpperCase());
+  /** Sem ficha que sirva: o começo de um alimento da pessoa, com o id que a ficha teria (quem decide a origem é `fonte`). */
+  const rascunhoOff = (codigo, p) => ({ id: 'alimento:off-' + codigo, nome: p ? texto(p.product_name_pt || p.product_name, 90) : '', marca: p ? marcaOff(p) : '', fonte: 'meu', codigo, base: 'g', por100: {}, medidas: [] });
   /** Produto do Open Food Facts → alimento, ou null se faltam as calorias ou os números não fazem sentido. */
   function doOff(p) {
     const n = (p && p.nutriments) || {}, codigo = String((p && p.code) || '');
@@ -173,10 +176,21 @@
     if (bruto.sodio >= 25000 && bruto.kcal > 50) bruto.sodio = null;   // miligramas digitados no campo de gramas
     const por100 = Object.fromEntries(Object.entries(bruto).filter(([, v]) => v !== null).map(([k, v]) => [k, arred(v)]));
     const porcao = Number(p.serving_quantity);
-    const marca = texto(p.brands, 60).split(',')[0].replace(/-/g, ' ').trim();
     const base = p.nutrition_data_per === '100ml' || p.serving_quantity_unit === 'ml' ? 'ml' : 'g';
-    return { id: 'alimento:off-' + codigo, nome, marca: marca.replace(/^./, (c) => c.toUpperCase()), fonte: 'off', codigo, base, por100,
+    return { id: 'alimento:off-' + codigo, nome, marca: marcaOff(p), fonte: 'off', codigo, base, por100,
       medidas: porcao > 0 && porcao <= 2000 && (p.serving_quantity_unit || base) === base ? [{ nome: 'porção', g: arred(porcao, 1) }] : [] };
+  }
+  /** Dígito verificador GS1. */
+  const digito = (s) => (10 - [...s].reverse().reduce((t, d, i) => t + d * (i % 2 ? 1 : 3), 0) % 10) % 10;
+  /** Código lido ou digitado, do jeito que o Open Food Facts guarda (o id depende disso): {codigo} ou {erro}. */
+  function lerCodigo(txt) {
+    let s = String(txt || '').replace(/[\s.-]/g, '');
+    if (!/^(\d{8}|\d{12,14})$/.test(s) || digito(s.slice(0, -1)) !== +s.slice(-1)) return { erro: 'Código incompleto ou com número trocado. Confira os números embaixo das barras.' };
+    if (/^[1-8]\d{13}$/.test(s)) s = s.slice(1, 13) + digito(s.slice(1, 13));   // caixa fechada → o produto de dentro
+    s = s.replace(/^0+/, '');
+    s = s.padStart(s.length <= 8 ? 8 : 13, '0');
+    if (/^(2\d|02)\d{11}$/.test(s)) return { erro: 'Etiqueta da própria loja: esse número não identifica o produto fora dela. Procure pelo nome ou crie o alimento.' };
+    return s.length > 13 ? { erro: 'Este código não é de um produto. Procure pelo nome.' } : { codigo: s };
   }
   /** Os macros explicam as calorias? Ficha da comunidade com erro de digitação costuma falhar aqui. */
   function estranho(por100) {
@@ -186,7 +200,7 @@
   }
 
   const CONTAS = { NUTRIENTES, CAMPOS, ATIVIDADES, PISO, dia, isoDoDia, semAcento, arred, ehNum, lerNum, porGramas, nutriDe, somar, kcalDosMacros, por100DoRotulo,
-    metaDoDia, idade, calcularMeta, indexar, buscar, chaveDe, recentes, expandir, consultaOff, doOff, estranho };
+    metaDoDia, idade, calcularMeta, indexar, buscar, chaveDe, recentes, expandir, consultaOff, doOff, rascunhoOff, lerCodigo, estranho };
   if (typeof module !== 'undefined' && module.exports) { module.exports = CONTAS; return; }
 
   // ---------------------------------------------------------------------
@@ -199,8 +213,12 @@
     try { r = await fetch(url, { signal: AbortSignal.timeout(ms), credentials: 'omit', referrerPolicy: 'no-referrer' }); }
     catch (e) { throw new Error('sem resposta do Open Food Facts'); }
     if (r.status === 429) throw new Error('muitas buscas seguidas, espere um minuto');
+    if (r.status === 404) { const j = await r.json().catch(() => null); if (j && j.status === 0) return j; }   // "não existe" é resposta, não falha
+    if (r.status === 503) throw new Error('o Open Food Facts está sobrecarregado, tente daqui a pouco');
     if (!r.ok) throw new Error('o Open Food Facts respondeu ' + r.status);
-    return r.json();
+    const j = await r.json().catch(() => null);
+    if (!j) throw new Error('o Open Food Facts deu uma resposta estranha');
+    return j;
   }
   Object.assign(CONTAS, {
     /** A tabela, carregada na primeira vez que alguém precisa. Falhou (sem rede)? A próxima chamada tenta de novo. */
@@ -214,6 +232,12 @@
       const q = new URLSearchParams({ q: consultaOff(txt), langs: 'pt', page_size: '24', boost_phrase: 'true',
         fields: CAMPOS_OFF });
       return ((await pedirOff('https://search.openfoodfacts.org/search?' + q, 12000)).hits || []).map(doOff).filter(Boolean);
+    },
+    /** Pelo código: a ficha, ou um rascunho (fonte 'meu', sem valores) se ela não existe ou não tem calorias. Lança se não deu para saber. */
+    async porCodigo(codigo) {
+      const { product: p, status } = await pedirOff(`https://world.openfoodfacts.org/api/v2/product/${codigo}?fields=${CAMPOS_OFF}`, 10000);
+      if (!p && status !== 0) throw new Error('o Open Food Facts deu uma resposta estranha');
+      return doOff(p) || rascunhoOff(codigo, p);
     },
     /** A ficha atual de um produto: a busca às vezes traz valores antigos. */
     async fichaOff(codigo) {

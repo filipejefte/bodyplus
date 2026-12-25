@@ -118,7 +118,17 @@ gorduras.
 - **Buscar industrializados** procura no [Open Food Facts](https://br.openfoodfacts.org).
   Só acontece quando você toca no botão; o texto da busca e o código do produto
   que você abrir vão para lá. As fichas são preenchidas por voluntários: confira com o rótulo na primeira vez.
-- **Criar alimento** pede os valores do rótulo e o tamanho da porção.
+- **Ler código** abre a câmera e procura o produto pelo código de barras. Também
+  serve uma foto, ou o número digitado (até no campo de busca). A imagem é lida
+  no aparelho; só o número vai para o Open Food Facts. Se ele não conhecer o
+  produto, abre o formulário do rótulo já com o código: preencha uma vez e, na
+  próxima leitura, o alimento aparece na hora, até sem internet. Etiqueta de
+  balança e código da própria loja não servem.
+- **Criar alimento** pede os valores do rótulo e o tamanho da porção. **Preencher
+  com uma foto da tabela** lê os números para você: confira antes de salvar,
+  começando pelos marcados com "confira". A foto é reduzida no aparelho e vai
+  para o Gemini, do Google, que pode usá-la para melhorar os produtos dele, com
+  revisão por pessoas. O Body+ não a guarda.
   **Adição rápida** registra só os números.
 - **Metas e refeições**: digite a sua meta, ou calcule uma sugestão pela sua
   altura, idade, peso e rotina. A meta vale do dia em diante; os dias que já
@@ -183,8 +193,11 @@ supino por flexão") e ele propõe as mudanças. Nada muda até você clicar em
 4. Coloque esse endereço em `WORKER`, no fim de `web/app.js` (assistente e
    nuvem usam o mesmo), e envie ao GitHub.
 
-Se o `deploy` recusar o bloco `[[ratelimits]]` do `wrangler.toml`, apague esse
-bloco e rode de novo: o Worker funciona sem ele (só sem o limite por pessoa).
+Se o `deploy` recusar os blocos `[[ratelimits]]` do `wrangler.toml`, apague-os e
+rode de novo: o Worker funciona sem eles (só sem o limite por pessoa).
+A foto do rótulo (rota `/rotulo`) usa a mesma chave: 4 fotos por minuto por
+pessoa e 150 por dia no total (`TETO_DO_DIA` em `worker/rotulo.js`). Mudou o
+Worker? Rode `npx wrangler deploy` **antes** de publicar a página.
 Conferência do Worker: `node worker/teste.mjs`.
 
 ### Nuvem (PC e celular)
@@ -345,13 +358,16 @@ web/assistente.js     chat do assistente: propõe mudanças, você aplica ou des
 web/registros.js      peso e nutrição: um registro por item no IndexedDB, com junção entre aparelhos
 web/peso.js           tela de peso: tendência, ritmo, gráfico, CSV
 web/alimentos.js      contas da nutrição, busca na tabela e no Open Food Facts
-web/nutricao.js       tela do diário: refeições, metas, meus alimentos
+web/nutricao.js       tela do diário: refeições, metas, meus alimentos, código de barras e foto do rótulo
+web/camera.js         câmera: lê o código de barras e reduz a foto do rótulo
+web/lib/              leitor de código de barras (zxing-wasm 3.1.9, com as licenças)
 web/nuvem.js          nuvem: código → id + chave, plano e registros cifrados no Worker, conflitos
 manifest.webmanifest  nome e ícones do app instalado
 sw.js                 abre sem internet (a rede sempre vem primeiro)
 worker/index.js       Cloudflare Worker: chave do Gemini e planos cifrados (KV) — node worker/teste.mjs
 worker/peso.js        caixa de entrada da pesagem automática (atalho do iPhone)
-worker/gemini.js      regra de assunto e conversão do chat para o Gemini
+worker/gemini.js      regra de assunto, conversão do chat e a pergunta aos modelos do Gemini
+worker/rotulo.js      foto da tabela nutricional → valores conferidos
 web/builder.js        linhas da planilha → JSON do Garmin (nomes, passos, datas do plano)
 web/pdf-plano.js      leitura do PDF do Time Híbrido (pdf.js, no navegador)
 web/depara.js         De-para padrão exercício → catálogo do Garmin
