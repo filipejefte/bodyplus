@@ -140,8 +140,8 @@
     return lerImagem(c, c.width, c.height, 0, 0, 1);                 // uma tentativa só: vale girar no tamanho inteiro
   }
   /** Foto → JPEG menor, sem os dados escondidos da original (lugar, aparelho). */
-  async function encolher(arquivo) {
-    const c = await reduzir(arquivo, 1600);
+  async function encolher(arquivo, lado = 1600) {
+    const c = await reduzir(arquivo, lado);
     let blob = null;
     for (const q of [0.8, 0.6, 0.4]) { blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', q)); if (blob && blob.size <= 650000) break; }
     c.width = c.height = 0;                                          // o Safari segura a memória do canvas

@@ -11,7 +11,8 @@
 {"id":"usda:172179","nome":"Queijo cottage","fonte":"usda","por100":{"kcal":98,"proteina":11.1,"carbo":3.38,"gordura":4.3,"saturada":1.72,"fibra":0,"acucar":2.67,"sodio":315,"colesterol":17,"potassio":104,"calcio":83,"ferro":0.07},"medidas":[]},
 {"id":"usda:173709","nome":"Atum light, conserva em água, drenado","fonte":"usda","por100":{"kcal":86,"proteina":19.4,"carbo":0,"gordura":0.96,"saturada":0.211,"fibra":0,"acucar":0,"sodio":247,"colesterol":36,"potassio":179,"calcio":17,"ferro":1.63},"medidas":[]},
 {"id":"usda:168917","nome":"Quinoa, cozida","fonte":"usda","por100":{"kcal":120,"proteina":4.4,"carbo":21.3,"gordura":1.92,"saturada":0.231,"fibra":2.8,"acucar":0.87,"sodio":7,"colesterol":0,"potassio":172,"calcio":17,"ferro":1.49},"medidas":[{"nome":"xícara","g":185}]},
-{"id":"usda:173757","nome":"Grão-de-bico, cozido","fonte":"usda","por100":{"kcal":164,"proteina":8.86,"carbo":27.4,"gordura":2.59,"saturada":0.269,"fibra":7.6,"acucar":4.8,"sodio":7,"colesterol":0,"potassio":291,"calcio":49,"ferro":2.89},"medidas":[{"nome":"xícara","g":164}]}
+{"id":"usda:173757","nome":"Grão-de-bico, cozido","fonte":"usda","por100":{"kcal":164,"proteina":8.86,"carbo":27.4,"gordura":2.59,"saturada":0.269,"fibra":7.6,"acucar":4.8,"sodio":7,"colesterol":0,"potassio":291,"calcio":49,"ferro":2.89},"medidas":[{"nome":"xícara","g":164}]},
+{"id":"usda:168928","nome":"Macarrão, trigo, cozido","fonte":"usda","por100":{"kcal":158,"proteina":5.8,"carbo":30.9,"gordura":0.93,"saturada":0.176,"fibra":1.8,"acucar":0.56,"sodio":1,"colesterol":0,"potassio":44,"calcio":7,"ferro":0.5},"medidas":[]}
 ],
 "medidas": {
 "1":[["colher de sopa cheia",20],["colher de servir cheia",63]],

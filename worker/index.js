@@ -18,11 +18,14 @@
  *   PUT    {base, dados} → {versao, em}     (409 se outro aparelho salvou antes)
  *   DELETE → {ok}
  *
+ * Refeição por texto ou foto (/comida): devolve a lista de alimentos e quantidades, conferida. Veja worker/comida.js.
+ *
  * Foto do rótulo (/rotulo): recebe um JPEG e devolve os valores da tabela nutricional, conferidos. Veja worker/rotulo.js.
  *
  * Pesagem automática (/peso/<token>): recebe o peso de um atalho do iPhone. Veja worker/peso.js.
  */
 import { paraGemini, perguntar } from './gemini.js';
+import { comida } from './comida.js';
 import { peso } from './peso.js';
 import { rotulo } from './rotulo.js';
 
@@ -48,6 +51,7 @@ export default {
     if (!cors) return responder(403, { erro: 'endereço não permitido' });
     const rota = caminho.match(/^\/plano\/([^/]*)$/);
     if (rota) return plano(req, env, rota[1], responder);
+    if (caminho === '/comida') return comida(req, env, responder, perguntar);
     if (caminho === '/rotulo') return rotulo(req, env, responder, perguntar);
     if (req.method !== 'POST') return responder(405, { erro: 'use POST' });
     if (!env.GEMINI_API_KEY) return responder(500, { erro: 'a chave do Gemini não foi configurada no Worker' });

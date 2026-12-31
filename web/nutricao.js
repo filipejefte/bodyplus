@@ -6,6 +6,8 @@
  *   alimento  o que a pessoa criou, ou trouxe do Open Food Facts     medidas   {alimento, nome, g}: medida própria num alimento da tabela
  *   refeicao  {nome, itens}: a marmita de sempre                     meta      {desde, kcal, proteina, carbo, gordura}
  *             com `treino` (1, 0.75 ou 0.5) a meta é a do dia SEM treino, e o gasto do treino do dia entra por cima (web/gasto.js)
+ * Item com fonte 'ia' (web/alimentos.js, itensDaIA) não tem alimento por trás: os valores por 100 são estimativa do modelo.
+ * `aprox`: a quantidade é palpite que a pessoa não mexeu; não vale como costume dela no próximo pedido, e editar o item tira a marca.
  *   corpo     dados do cálculo da meta                               refeicoes os nomes das seis refeições
  * O item guarda uma cópia dos valores: corrigir um alimento não muda os dias que já passaram.
  */
@@ -16,7 +18,7 @@
   const MACROS = ['proteina', 'carbo', 'gordura'];
   const NOMES_PADRAO = ['Café da manhã', 'Almoço', 'Jantar', 'Lanches', '', ''];
   const SLOTS = ['r1', 'r2', 'r3', 'r4', 'r5', 'r6'];
-  const FONTE = { taco: 'TACO', usda: 'USDA', off: 'Open Food Facts', meu: 'Meu alimento' };
+  const FONTE = { taco: 'TACO', usda: 'USDA', off: 'Open Food Facts', meu: 'Meu alimento', ia: 'Estimativa da IA' };
   const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
   const PRINCIPAIS = C.NUTRIENTES.slice(0, 4), OUTROS = C.NUTRIENTES.slice(4);
 
@@ -83,7 +85,7 @@
     }
     return a.medidas && a.medidas.length ? { qtd: 1, medida: a.medidas[0] } : { qtd: 100, medida: null };
   }
-  const ultimoUso = () => { const m = new Map(); for (const i of C.recentes(R.lista('diario'), '', hoje(), 1e6)) m.set(i.alimento, i); return m; };
+  const ultimoUso = (diario = R.lista('diario')) => { const m = new Map(); for (const i of C.recentes(diario, '', hoje(), 1e6)) m.set(i.alimento, i); return m; };
 
   async function carregarTabela() {
     if (tabela.length) return;
@@ -174,7 +176,7 @@
       const topo = el('header', {}, el('h3', {}, nomeRef(slot)));
       if (meus.length) topo.append(el('p', {}, el('b', {}, kcal(s.kcal.v) + ' kcal'), el('small', {}, `P ${num(s.proteina.v, 0)} · C ${num(s.carbo.v, 0)} · G ${num(s.gordura.v, 0)}`)));
       const lista = el('ul', {}, ...meus.map((i) => el('li', {}, el('button', { type: 'button', class: 'nutri-item', 'data-item': i.id },
-        el('span', {}, i.nome, el('small', {}, [quanto(i), i.marca].filter(Boolean).join(' · ') || (i.nome === 'Adição rápida' ? '' : 'adição rápida'))), el('b', {}, kcal(C.nutriDe(i).kcal || 0))))));
+        el('span', {}, i.nome, el('small', {}, [quanto(i), i.marca, i.fonte === 'ia' ? 'valores estimados' : i.aprox && 'quantidade estimada'].filter(Boolean).join(' · ') || (i.nome === 'Adição rápida' ? '' : 'adição rápida'))), el('b', {}, kcal(C.nutriDe(i).kcal || 0))))));
       const menu = el('details', { class: 'menu' }, el('summary', { class: 'btn btn-claro btn-icone', 'aria-label': `Mais opções de ${nomeRef(slot)}` }, icone('i-mais-opcoes')),
         el('div', { class: 'menu-itens' }, el('button', { type: 'button', 'data-copiar': slot }, 'Copiar de outro dia…'),
           ...(meus.length ? [el('button', { type: 'button', 'data-guardar': slot }, 'Salvar como refeição…')] : [])));
@@ -194,7 +196,7 @@
   // ------------------------------------------------------------------ janela de adicionar
   const dlg = $('#comida');
   function passo(nome, titulo) {
-    K.fechar(); clearTimeout(UI.demora); pararFoto();   // trocar de tela solta a câmera e desiste da foto que estava sendo lida
+    K.fechar(); clearTimeout(UI.demora); pararFoto(); pararDescrever();   // trocar de tela solta a câmera e desiste do que estava sendo lido
     UI.passo = nome;
     dlg.querySelectorAll('[data-passo]').forEach((p) => { p.hidden = p.dataset.passo !== nome; });
     $('#comida-titulo').textContent = titulo;
@@ -347,6 +349,217 @@
     else abrirCriar(a, 'O Open Food Facts não tem a ficha completa deste código. Preencha pelo rótulo uma vez; na próxima, ele já aparece.');
   }
 
+  // ------------------------------------------------------------------ refeição por texto ou foto
+  /** O que está sendo conferido: fica até adicionar ou descartar, mesmo que a janela feche. */
+  const vazia = () => ({ itens: [], textos: [], foto: null, url: '', preparando: null });
+  UI.desc = vazia();
+  const notaDesc = (txt) => { $('#desc-nota').textContent = txt; };
+  const refeicaoDaHora = () => { const h = new Date().getHours(), s = h < 10 ? 'r1' : h < 15 ? 'r2' : h < 18 ? 'r4' : 'r3'; return nomes()[SLOTS.indexOf(s)] ? s : SLOTS.find((x, i) => nomes()[i]) || 'r1'; };
+
+  async function abrirDescrever(slot) {
+    const D = UI.desc;
+    UI.vezOff += 1; UI.editando = null; UI.refeicao = slot;
+    if (!D.itens.length) $('#desc-data').value = UI.data;
+    passo('descrever', 'Descrever refeição');
+    $('#comida-voltar').hidden = false;
+    notaDesc('');
+    renderDesc();
+    abrirDlg(dlg);
+    $(D.itens.length ? '#desc-confira' : '#desc-texto').focus();
+    await carregarTabela();
+  }
+  function pararDescrever() {
+    if (UI.pedido) UI.pedido.abort();
+    UI.pedido = null;
+    $('#desc-ok').textContent = UI.desc.itens.length ? 'Corrigir' : 'Montar a lista';
+  }
+  function limparDescrever() {
+    if (UI.desc.url) URL.revokeObjectURL(UI.desc.url);
+    UI.desc = vazia();
+    $('#desc-texto').value = ''; $('#desc-erro').textContent = ''; $('#desc-data').value = UI.data;
+  }
+  function porFoto(foto) {
+    const D = UI.desc;
+    if (D.url) URL.revokeObjectURL(D.url);
+    D.foto = foto; D.url = foto ? URL.createObjectURL(foto) : '';
+    renderDesc();
+  }
+  /** A pessoa mexeu na lista: a correção que estava a caminho foi pedida com a lista de antes, e desfaria a mudança. */
+  function mexeu() {
+    if (UI.pedido) { pararDescrever(); notaDesc('Parei a correção: valem as suas mudanças.'); }
+    $('#desc-erro').textContent = '';
+  }
+  async function escolherFoto(e) {
+    const arquivo = e.target.files[0], D = UI.desc;
+    e.target.value = '';
+    if (!arquivo) return;
+    if (UI.pedido) pararDescrever();
+    notaDesc('Preparando a foto…');
+    const minha = D.preparando = K.encolher(arquivo, 1024);          // pedirLista espera por ela
+    let foto = null, erro = '';
+    try { foto = await minha; } catch (x) { erro = x.message; }
+    if (D.preparando !== minha) return;
+    D.preparando = null;
+    if (UI.desc !== D) return;
+    if (erro && UI.pedido) pararDescrever();
+    if (foto) porFoto(foto);
+    if (!UI.pedido) notaDesc(erro || 'Se puder, escreva também o que não dá para ver: óleo, molho, recheio, o peso de algum item, o que sobrou no prato.');
+  }
+
+  /** Os alimentos da pessoa, com as medidas dela, e as refeições salvas, para o modelo escolher. */
+  function listaParaIA(cru) {
+    const usos = ultimoUso(R.lista('diario').filter((i) => !i.aprox)), naLista = new Set(UI.desc.itens.map((i) => i.a && i.a.id)), recentes = [...usos.keys()], ordem = (a) => { const i = recentes.indexOf(a.id); return i < 0 ? 1e6 : i; };
+    const meus = new Map(meusAlimentos().filter((a) => a.por100).sort((a, b) => ordem(a) - ordem(b)).slice(0, 300).map((a) => [a.id, a]));
+    for (const { a } of UI.desc.itens) if (a && a.id && !porId.has(a.id) && !meus.has(a.id)) meus.set(a.id, a);   // já apagado, mas vivo na refeição salva
+    return C.listaIA({ usos, tabela: tabela.filter((a) => cru || naLista.has(a.id) || !C.vaiCru(a.nome)).map((a) => alimento(a.id)), meus: [...meus.values()],
+      salvas: refeicoesSalvas().slice(0, 40).map((r) => ({ nome: r.nome, itens: atualizados(r.itens).map((item) => ({ item, a: item.por100 ? alimentoDo(item) : null })) })) });
+  }
+  const emBase64 = (blob) => new Promise((ok, ruim) => { const f = new FileReader(); f.onload = () => ok(String(f.result).split(',')[1]); f.onerror = () => ruim(new Error('Não consegui ler a foto.')); f.readAsDataURL(blob); });
+
+  async function pedirLista() {
+    if (UI.pedido) { pararDescrever(); notaDesc('Parei.'); return; }
+    const D = UI.desc, texto = $('#desc-texto').value.trim(), corrigindo = D.itens.length > 0;
+    if (!texto && !((D.foto || D.preparando) && !corrigindo)) { notaDesc(corrigindo ? 'Escreva o que mudar.' : 'Escreva o que você comeu ou use uma foto.'); $('#desc-texto').focus(); return; }
+    const meu = UI.pedido = new AbortController(), aviso = (txt) => { if (UI.pedido === meu) { pararDescrever(); notaDesc(txt); } };
+    $('#desc-ok').textContent = 'Parar'; notaDesc('Montando a lista…');
+    let r = {}, L, prazo, erro = '', foto = '';
+    const foraDoPedido = (i) => i.pronto && !C.idNoPedido(L.mapa, i);   // adição rápida cuja refeição salva foi apagada no meio: o modelo não tem como citar
+    try {
+      while (D.preparando && !corrigindo) await D.preparando.catch(() => {});   // escolherFoto termina antes daqui
+      if (UI.pedido !== meu) return;
+      await carregarTabela();
+      if (!tabela.length) { aviso(erroTabela); return; }
+      L = listaParaIA(C.falaCru([...D.textos, texto].join(' ')));
+      const naMedida = (i) => { if (i.pronto) return { medida: 'porção', qtd: i.parte }; const [medida, n] = i.medida ? C.nomeIA(i.a.medidas, i.medida) : [i.a ? i.a.base : 'g', 1]; return { medida, qtd: i.qtd && C.arred(i.qtd * n, 3) }; };
+      const atual = corrigindo ? D.itens.filter((i) => !foraDoPedido(i)).map((i) => ({ id: C.idNoPedido(L.mapa, i), dito: i.pronto ? i.pronto.nome : i.a ? i.a.nome : i.dito, ...naMedida(i), gramas: i.pronto ? 0 : i.g, origem: i.origem, refeicao: i.refeicao,
+        ...(!i.pronto && i.a && i.a.fonte === 'ia' ? Object.fromEntries(PRINCIPAIS.map(([k]) => [k, i.a.por100[k]])) : {}) })) : [];
+      foto = D.foto && !corrigindo ? await emBase64(D.foto) : '';
+      if (UI.pedido !== meu) return;
+      prazo = setTimeout(() => meu.abort(), 35000);
+      const resp = await fetch(A.WORKER + '/comida', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: meu.signal,
+        body: JSON.stringify({ texto, foto, atual, alimentos: L.alimentos, salvas: L.salvas, refeicoes: SLOTS.map((id, i) => ({ id, nome: nomes()[i] })).filter((x) => x.nome) }) });
+      r = await resp.json().catch(() => ({}));
+      if (!resp.ok || !Array.isArray(r.itens)) erro = `Não deu certo: ${r.erro || 'o servidor respondeu ' + resp.status}.`;
+    } catch (x) {
+      erro = meu.signal.aborted ? 'Demorou demais. Tente de novo.' : x instanceof TypeError ? 'Sem conexão. Tente de novo ou adicione pela busca.' : x.message;
+    } finally { clearTimeout(prazo); }
+    if (UI.pedido !== meu || UI.desc !== D) return;
+    if (erro) { aviso(erro); return; }
+    D.textos.push(texto);
+    const ns = nomes(), ficam = D.itens.filter(foraDoPedido), velhos = D.itens.filter((i) => !ficam.includes(i)), padrao = (corrigindo && D.itens[0].refeicao) || UI.refeicao;
+    const lidos = C.itensDaIA(r, L.mapa, [...D.textos, ...velhos.map((i) => i.g)].join(' '));
+    const par = corrigindo ? C.casar(velhos, lidos, texto) : { itens: lidos, saiu: [] }, novos = par.itens;
+    const saiu = corrigindo ? par.saiu.map((v) => (v.pronto ? v.pronto.nome : v.a ? v.a.nome : v.dito)) : C.faltouDaSalva(r, L.mapa);
+    D.itens = [...novos, ...ficam.map((i) => ({ ...i, mudou: false }))].map((i) => ({ ...i, refeicao: ns[SLOTS.indexOf(i.refeicao)] ? i.refeicao : padrao, opcoes: opcoesPara(i) }));
+    const atras = C.diaDaIA(r.dia, texto);
+    if (atras !== null) $('#desc-data').value = C.isoDoDia(C.dia(hoje()) - atras);
+    $('#desc-aviso').textContent = [
+      r.dia === 'outro' && 'Você falou de outro dia, ou de mais de um: confira a data. A lista inteira vai para um dia só.',
+      saiu.length && `${corrigindo ? 'Saiu da lista' : 'Da refeição salva, ficou de fora'}: ${saiu.join('; ')}.`,
+      corrigindo && !saiu.length && !novos.some((i) => i.mudou) && atras === null && 'Nada mudou na lista. Diga de outro jeito ou ajuste direto na linha.',
+      ficam.length && `${ficam.map((i) => i.pronto.nome).join('; ')}: adição rápida, ficou como estava. Se precisar, tire na linha.`,
+      foto && 'Pela foto, a quantidade é um palpite: errar um terço é comum, e prato cheio costuma sair com menos do que tem. Óleo e molho não aparecem. Confira os gramas.',
+    ].filter(Boolean).join(' ');
+    $('#desc-texto').value = ''; $('#desc-erro').textContent = '';
+    pararDescrever(); notaDesc('');
+    renderDesc();
+    $('#desc-confira').focus();
+  }
+
+  /** O escolhido e os parecidos com o que a pessoa disse. */
+  function opcoesPara(i) {
+    const indice = [...meusAlimentos().filter((a) => a.por100), ...tabela].map((a) => C.indexar(a)), usos = new Map();
+    const achados = [i.dito, ...i.dito.split(' ').filter((w) => w.length > 3)].flatMap((q) => C.buscar(indice, q, usos, 12)).map((a) => alimento(a.id) || a);
+    return [...new Map([i.a, ...achados].filter(Boolean).map((a) => [a.id, a])).values()].slice(0, 14);
+  }
+  const itemDesc = (i) => i.pronto || (i.a && i.g ? { ...itemDe(i.a, i.qtd, i.medida), ...(i.origem === 'estimada' ? { aprox: true } : {}) } : null);
+  function somaDesc() {
+    const { itens } = UI.desc, prontos = itens.map(itemDesc).filter(Boolean);
+    $('#desc-adicionar').textContent = `Adicionar ${plural(itens.length, 'item', 'itens')} (${kcal(kcalDe(prontos))} kcal)`;
+  }
+  function linhaDesc(i) {
+    const nome = i.a ? i.a.nome : i.dito, li = el('li', {}), valor = el('b', {});
+    const refaz = (foco) => { mexeu(); const nova = linhaDesc(i); li.replaceWith(nova); somaDesc(); nova.querySelector(foco).focus(); };
+    const tirar = el('button', { type: 'button', class: 'btn-icone', 'aria-label': `Tirar ${nome}` }, '×');
+    tirar.addEventListener('click', () => {
+      const n = UI.desc.itens.indexOf(i);
+      UI.desc.itens.splice(n, 1);
+      mexeu();
+      if (!UI.desc.itens.length) { UI.desc.textos = []; $('#desc-data').value = UI.data; }   // a próxima lista não herda o dia desta
+      renderDesc();
+      const outros = document.querySelectorAll('#desc-itens .btn-icone');
+      (outros[Math.min(n, outros.length - 1)] || $('#desc-texto')).focus();
+    });
+    if (i.pronto) { valor.textContent = kcal(C.nutriDe(i.pronto).kcal || 0) + ' kcal'; li.append(el('strong', {}, i.pronto.nome), tirar, el('span', {}, (i.parte !== 1 ? `${num(i.parte, 2)} × porção` : 'porção') + (i.mudou ? ' · mudou agora' : '')), valor); return li; }
+
+    const qual = el('select', { 'aria-label': `Alimento para ${i.dito || nome}` }, ...(i.a ? [] : [el('option', { value: '' }, `${i.dito}: escolha o alimento`)]),
+      ...i.opcoes.map((a) => el('option', { value: a.id || 'ia' }, [a.nome, a.marca || (a.fonte === 'ia' && 'estimativa')].filter(Boolean).join(' · '))));
+    qual.value = i.a ? i.a.id || 'ia' : '';
+    qual.addEventListener('change', () => {
+      i.a = i.opcoes.find((a) => (a.id || 'ia') === qual.value) || null;
+      const m = i.a && i.medida && C.acharMedida(i.a.medidas, i.medida.nome);   // a fatia de outro pão pesa outra coisa
+      if (m) { i.qtd = i.qtd && C.arred(i.qtd * C.unidadesDe(i.medida.nome) / C.unidadesDe(m.nome), 3); i.medida = m; i.g = C.arred(i.qtd * m.g, 3); } else { i.medida = null; i.qtd = i.g; }
+      refaz('select');
+    });
+    const n = el('input', { inputmode: 'decimal', autocomplete: 'off', 'aria-label': `Quantidade de ${nome}` }), medidas = (i.a && i.a.medidas) || [];
+    n.value = paraCampo(i.qtd);
+    const un = el('select', { 'aria-label': `Medida de ${nome}` }, el('option', { value: '' }, i.a && i.a.base === 'ml' ? 'ml' : 'g'), ...medidas.map((m, k) => el('option', { value: String(k) }, `${m.nome} (${num(m.g)} ${i.a.base})`)));
+    un.value = i.medida ? String(medidas.findIndex((m) => m.nome === i.medida.nome)) : '';
+    un.addEventListener('change', () => {              // muda a medida, não o que foi comido
+      i.medida = un.value ? medidas[Number(un.value)] : null;
+      if (i.g) i.qtd = i.medida ? C.arred(i.g / i.medida.g, 3) || 0.001 : i.g;
+      else { i.qtd = i.medida ? 1 : null; i.g = i.medida ? i.medida.g : null; }
+      refaz('.desc-qtd select');
+    });
+    const nota = el('small', {});
+    const mostrar = () => {
+      const item = itemDesc(i), partes = [i.a ? FONTE[i.a.fonte] : '', i.dito && C.semAcento(i.dito) !== C.semAcento(nome) ? `${UI.desc.textos.join('') ? 'você disse' : 'na foto'}: “${i.dito}”` : '', i.antes ? `na refeição salva, ${num(i.antes)} g` : i.origem === 'costume' ? 'quantidade de costume' : '', i.mudou ? 'mudou agora' : ''].filter(Boolean);
+      valor.textContent = item ? kcal(C.nutriDe(item).kcal || 0) + ' kcal' : '–';
+      nota.replaceChildren(partes.join(' · '), ...(i.origem === 'estimada' && i.g ? [partes.length ? ' · ' : '', el('b', {}, 'quantidade estimada, confira')] : []),
+        ...(i.a && C.estranho(i.a.por100) ? [' · ', el('b', {}, 'calorias não batem com os macros')] : []));
+    };
+    n.addEventListener('input', () => {
+      const q = C.lerNum(n.value);
+      i.qtd = q || null; i.g = q ? C.arred(q * (i.medida ? i.medida.g : 1), 3) : null; i.origem = 'dita';
+      mexeu();
+      mostrar(); somaDesc();
+    });
+    li.append(qual, tirar, el('div', { class: 'desc-qtd' }, n, un), valor, nota);
+    mostrar();
+    return li;
+  }
+  function renderDesc() {
+    const D = UI.desc, tem = D.itens.length > 0;
+    $('#desc-lista').hidden = !tem;
+    $('#desc-rotulo').textContent = tem ? 'Faltou ou sobrou algo?' : 'O que você comeu?';
+    $('#desc-texto').placeholder = tem ? 'Ex.: o arroz foi 200 g, tira o tomate' : 'Ex.: 3 colheres de arroz, uma concha de feijão, um bife de patinho e salada de alface';
+    if (!UI.pedido) $('#desc-ok').textContent = tem ? 'Corrigir' : 'Montar a lista';
+    $('#desc-foto').hidden = tem; $('#desc-foto').textContent = D.foto ? 'Trocar a foto' : 'Usar uma foto';
+    $('#desc-img').hidden = tem || !D.foto; $('#desc-sem-foto').hidden = tem || !D.foto;
+    if (D.url) $('#desc-img').src = D.url; else $('#desc-img').removeAttribute('src');
+    $('#desc-itens').replaceChildren(...SLOTS.filter((s) => D.itens.some((i) => i.refeicao === s)).map((s) => {
+      const sel = el('select');
+      opcoesRefeicao(sel, s);
+      sel.addEventListener('change', () => { const para = sel.value; D.itens.forEach((i) => { if (i.refeicao === s) i.refeicao = para; }); mexeu(); renderDesc(); const f = document.querySelector(`#desc-itens [data-ref="${para}"] select`); if (f) f.focus(); });
+      return el('div', { class: 'desc-ref', 'data-ref': s }, el('label', { class: 'campo' }, el('span', {}, 'Refeição'), sel), el('ul', {}, ...D.itens.filter((i) => i.refeicao === s).map(linhaDesc)));
+    }));
+    if (tem) somaDesc();
+  }
+  async function adicionarDesc() {
+    const D = UI.desc, data = $('#desc-data').value, erro = $('#desc-erro'), ruim = D.itens.findIndex((i) => !itemDesc(i)), linha = document.querySelectorAll('#desc-itens li');
+    const ordenados = SLOTS.flatMap((s) => D.itens.filter((i) => i.refeicao === s)), pos = ordenados.indexOf(D.itens[ruim]);
+    erro.textContent = !/^\d{4}-\d{2}-\d{2}$/.test(data) ? 'Escolha o dia.' : ruim >= 0 ? (D.itens[ruim].a ? `Diga a quantidade de ${D.itens[ruim].a.nome}.` : `Escolha um alimento para “${D.itens[ruim].dito}” ou tire o item.`)
+      : D.itens.some((i) => i.g > 20000) ? 'Uma quantidade passa de 20 kg. Confira o número e a medida.' : '';
+    if (erro.textContent) { (pos >= 0 ? linha[pos].querySelector(D.itens[ruim].a ? 'input' : 'select') : $('#desc-data')).focus(); return; }
+    pararDescrever();
+    const refs = [...new Set(ordenados.map((i) => i.refeicao))];
+    await R.salvar(...ordenados.map((i) => registro(itemDesc(i), data, i.refeicao)));
+    limparDescrever();
+    dlg.close();
+    irPara(data);
+    A.toast(`${plural(ordenados.length, 'item', 'itens')} em ${refs.map(nomeRef).join(' e ')}.`);
+  }
+
   // ------------------------------------------------------------------ ler o código de barras
   const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const ERROS_CAMERA = {
@@ -470,7 +683,8 @@
       if (UI.editando) {
         const { id } = UI.editando, atual = R.um(id);
         if (!atual) { A.toast('Este item foi apagado em outro aparelho.', 4000); dlg.close(); return; }
-        await R.salvar({ ...atual, ...item, refeicao });
+        const { aprox, ...velho } = atual;
+        await R.salvar({ ...velho, ...item, refeicao });
         dlg.close();
         A.toast('Item atualizado.');
       } else {
@@ -908,6 +1122,18 @@
     if (codigo) abrirCriar(guardadoPor(codigo) || C.rascunhoOff(codigo)); else abrirCriar();
   });
   $('#comida-codigo').addEventListener('click', abrirCodigo);
+  $('#comida-descrever').addEventListener('click', () => {
+    if (!UI.desc.itens.length && !ehCodigo($('#comida-busca').value.trim())) $('#desc-texto').value = $('#desc-texto').value || $('#comida-busca').value;   // já tinha escrito a refeição na busca
+    abrirDescrever(UI.refeicao);
+  });
+  $('#nutri-descrever').addEventListener('click', () => { UI.volta = {}; abrirDescrever(refeicaoDaHora()); });
+  $('#desc-form').addEventListener('submit', (e) => { e.preventDefault(); pedirLista(); });
+  $('#desc-foto').addEventListener('click', () => $('#desc-arquivo').click());
+  $('#desc-arquivo').addEventListener('change', escolherFoto);
+  $('#desc-data').addEventListener('change', () => { $('#desc-erro').textContent = ''; });
+  $('#desc-sem-foto').addEventListener('click', () => { if (UI.pedido) pararDescrever(); UI.desc.preparando = null; porFoto(null); notaDesc(''); $('#desc-foto').focus(); });
+  $('#desc-descartar').addEventListener('click', () => { pararDescrever(); limparDescrever(); renderDesc(); notaDesc(''); $('#desc-texto').focus(); });
+  $('#desc-adicionar').addEventListener('click', umaVez(() => adicionarDesc().catch(falhou)));
   $('#codigo-denovo').addEventListener('click', () => { $('#comida-titulo').focus(); ligarCamera(); });
   $('#codigo-luz').addEventListener('click', async (e) => {
     const b = e.currentTarget, ligar = b.getAttribute('aria-pressed') !== 'true';
@@ -917,7 +1143,7 @@
   $('#codigo-arquivo').addEventListener('change', codigoDaFoto);
   $('#codigo-form').addEventListener('submit', (e) => { e.preventDefault(); codigoDigitado(); });
   $('#codigo-n').addEventListener('input', () => { $('#codigo-erro').textContent = ''; });
-  dlg.addEventListener('close', () => { K.fechar(); clearTimeout(UI.demora); pararFoto(); });
+  dlg.addEventListener('close', () => { K.fechar(); clearTimeout(UI.demora); pararFoto(); pararDescrever(); });
   addEventListener('pagehide', pausarCamera);
   $('#comida-pronto').addEventListener('click', () => dlg.close());
   $('#qtd-form').addEventListener('submit', umaVez(salvarQuantidade));

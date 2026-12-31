@@ -235,7 +235,11 @@ migrado chega marcado como **não conferido**, com sugestão da TACO quando houv
 7. **Meta por treino** e calorias do Garmin (construídas em 30/12/2026). A estimativa usa os gastos do
    Compendium 2024 e, com três ou mais treinos da modalidade em 90 dias, a média da própria pessoa. A leitura
    roda pela extensão, só no computador. Testada com respostas simuladas; falta conferir numa conta real.
-8. **Assistente** por texto e foto; água, notas, micronutrientes, resumo semanal, receitas.
+8. **Assistente** por texto e foto (construído em 31/12/2026): a pessoa descreve ou fotografa, o Gemini escolhe
+   o alimento na lista e lê a quantidade, e as calorias saem da tabela. Nada entra no diário sem conferir. Por
+   texto, conferido com 15 frases inventadas; por foto, só com respostas simuladas. Falta medir com pratos reais.
+   Mudar ou apagar o que já está no diário continua sendo no próprio item.
+9. Água, notas, micronutrientes, resumo semanal, receitas.
 
 Usar o Body+ junto com o MFP por duas semanas antes de cancelar.
 

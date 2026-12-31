@@ -238,6 +238,8 @@
 
   <button class="fab" data-area="treinos" id="btn-ia" aria-haspopup="dialog" title="Peça em texto o que quer mudar nos treinos"><svg class="ic" aria-hidden="true"><use href="#i-conversa"/></svg><span>Assistente</span></button>
 
+  <button class="fab" data-area="nutricao" id="nutri-descrever" aria-haspopup="dialog" title="Escreva ou fotografe o que comeu" hidden><svg class="ic" aria-hidden="true"><use href="#i-conversa"/></svg><span>Descrever refeição</span></button>
+
   <aside class="gaveta" id="gaveta" hidden aria-modal="true" role="dialog" aria-labelledby="gaveta-titulo">
     <div class="gaveta-fundo" data-fechar></div>
     <div class="gaveta-painel">
@@ -409,6 +411,7 @@
         <label class="campo comida-busca"><span class="sr">Buscar alimento</span><input type="search" id="comida-busca" placeholder="Buscar alimento" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search"></label>
         <button class="btn btn-claro" type="button" id="comida-codigo"><svg class="ic" aria-hidden="true"><use href="#i-codigo"/></svg>Ler código</button>
       </div>
+      <button class="btn btn-claro btn-cheio comida-descrever" type="button" id="comida-descrever"><svg class="ic" aria-hidden="true"><use href="#i-conversa"/></svg>Descrever ou fotografar</button>
       <div class="segmentado" id="comida-abas" role="group" aria-label="O que mostrar">
         <button type="button" data-aba="recentes">Recentes</button>
         <button type="button" data-aba="refeicoes">Refeições</button>
@@ -426,6 +429,32 @@
         <button class="btn-mini" type="button" id="comida-criar">Criar alimento</button>
         <button class="btn btn-primario" type="button" id="comida-pronto" hidden></button>
       </div>
+    </div>
+
+    <div data-passo="descrever" hidden>
+      <section id="desc-lista" aria-labelledby="desc-confira" hidden>
+        <h3 id="desc-confira" tabindex="-1">Confira antes de adicionar</h3>
+        <label class="campo desc-dia"><span>Dia</span><input type="date" id="desc-data"></label>
+        <p class="aviso-txt" id="desc-aviso"></p>
+        <div id="desc-itens"></div>
+        <p class="peso-erro" id="desc-erro" role="alert"></p>
+        <div class="dialogo-rodape">
+          <button class="btn btn-claro btn-perigo" type="button" id="desc-descartar">Descartar</button>
+          <button class="btn btn-primario" type="button" id="desc-adicionar"></button>
+        </div>
+      </section>
+      <form id="desc-form" novalidate>
+        <label class="campo"><span id="desc-rotulo"></span><textarea id="desc-texto" rows="3" maxlength="1000" aria-describedby="desc-nota"></textarea></label>
+        <div class="desc-foto">
+          <button class="btn btn-claro" type="button" id="desc-foto">Usar uma foto</button>
+          <input type="file" id="desc-arquivo" accept="image/*" hidden>
+          <img id="desc-img" alt="Foto escolhida" hidden>
+          <button class="btn-mini" type="button" id="desc-sem-foto" hidden>Remover a foto</button>
+          <button class="btn btn-primario" id="desc-ok"></button>
+        </div>
+        <p class="desc-nota" id="desc-nota" role="status"></p>
+        <p class="nota">O texto, a foto, os seus alimentos, as refeições salvas e a última quantidade que você registrou de cada alimento nos últimos 90 dias vão para o Gemini, do Google, que pode usá-los para melhorar os produtos dele, com revisão por pessoas. Evite rostos e documentos na foto. O Body+ não guarda a foto.</p>
+      </form>
     </div>
 
     <div data-passo="codigo" hidden>

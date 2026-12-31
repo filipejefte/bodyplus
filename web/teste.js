@@ -231,6 +231,102 @@ const C = require('./alimentos.js');
   assert.deepStrictEqual(['2025-12-31', '2026-01-01', '2026-03-09', '2026-03-10', '2027-01-01'].map((d) => (C.metaDoDia(metas, d) || {}).kcal), [undefined, 1, 1, 2, 2]);
   assert.strictEqual(C.metaDoDia([...metas, { desde: '2026-04-01' }], '2026-04-02'), null, 'apagou a meta: a antiga não volta');
 
+  // refeição por texto ou foto: ids curtos, contas da tabela e nada inventado
+  {
+    const meu = { id: 'alimento:z', nome: 'Pão | da casa', marca: 'Marca X', fonte: 'meu', base: 'g', por100: { kcal: 250 }, medidas: [{ nome: '2 fatias', g: 50 }] };
+    const it = (id, g) => ({ item: { nome: por(id).nome, alimento: id, base: 'g', g, por100: por(id).por100 }, a: por(id) }), rapido = { item: { nome: 'Whey do pote', nutri: { kcal: 120 } }, a: null };
+    const L = C.listaIA({ tabela: tab, meus: [meu], salvas: [{ nome: 'Marmita', itens: [it('taco:3', 150), it('taco:561', 100), rapido] }], usos: new Map([['taco:3', { qtd: 2, medida: 'colher de servir cheia', g: 90 }]]) });
+    const linhas = L.alimentos.split('\n');
+    assert.strictEqual(linhas[0], 'm1|Pão da casa, Marca X|fatias=25 g');
+    assert(linhas.includes('t3|Arroz, tipo 1, cozido|colher de sopa cheia=25 g; colher de servir cheia=45 g|costume 2 colher de servir cheia = 90 g') && linhas.length === tab.length + 1);
+    assert.strictEqual(L.salvas, 's1|Marmita\ns1.1|Arroz, tipo 1, cozido|150 g\ns1.2|Feijão, carioca, cozido|100 g\ns1.3|Whey do pote|porção');
+    const vem = (i, txt = '') => C.itensDaIA({ itens: [{ id: '', dito: 'algo', qtd: null, medida: '', gramas: null, origem: 'dita', refeicao: '', ...i }] }, L.mapa, txt);
+    const [a] = vem({ id: 't3', qtd: 3, medida: 'colheres de sopa', gramas: 999 });
+    assert.deepStrictEqual([a.qtd, a.medida.nome, a.g, a.origem], [3, 'colher de sopa cheia', 75, 'dita'], 'com medida da tabela, as gramas do modelo não contam');
+    assert.deepStrictEqual(vem({ id: 'm1', qtd: 4, medida: 'fatias' }).map((i) => [i.qtd, i.g])[0], [2, 100], 'a medida é de 2 fatias');
+    assert.strictEqual(vem({ id: 't3', qtd: 200, medida: 'g', gramas: 200 }, 'comi arroz')[0].origem, 'estimada', 'gramas que a pessoa não escreveu');
+    assert.strictEqual(vem({ id: 't3', qtd: 1500, medida: 'g', gramas: 1500 }, '1,5 kg de arroz')[0].origem, 'dita');
+    assert.deepStrictEqual(vem({ id: 's1.1', qtd: 200, medida: 'g', gramas: 200 }).map((i) => [i.antes, i.origem])[0], [150, 'dita']);
+    assert.strictEqual(vem({ id: 's1.1', qtd: 150, medida: 'g', gramas: 150 })[0].origem, 'costume');
+    assert(vem({ id: 's1.3', qtd: 1, medida: 'porção' })[0].pronto.nutri.kcal === 120 && vem({ id: 's1' }).length === 3);
+    assert.deepStrictEqual([vem({ por100: { kcal: 40 }, gramas: 350, qtd: 350, medida: 'ml' })[0].a, vem({ por100: null })[0].a], [{ id: '', nome: 'Algo', marca: '', fonte: 'ia', base: 'ml', por100: { kcal: 40 }, medidas: [] }, null]);
+    assert.deepStrictEqual([[{ id: 's1.1' }], [{ id: 's1.1' }, { id: 't561' }, { id: 's1.3' }], [{ id: 't3' }], [{ id: 's1' }]].map((itens) => C.faltouDaSalva({ itens }, L.mapa)), [['Feijão, carioca, cozido', 'Whey do pote'], [], [], []]);
+    assert.deepStrictEqual([['ontem', 'jantei ontem'], ['hoje', 'almocei'], ['ontem', 'anteontem'], ['anteontem', 'Anteontem'], ['outro', 'terça']].map((x) => C.diaDaIA(...x)), [1, null, null, 2, null]);
+    assert(['taco:40', 'taco:4', 'taco:376', 'taco:316'].every((id) => C.vaiCru(por(id).nome)) && !['taco:3', 'taco:182', 'taco:489', 'taco:125', 'taco:7', 'usda:168928'].some((id) => C.vaiCru(por(id).nome)));
+    assert.deepStrictEqual(['pesei cru', 'sushi de salmão', '80 g de espaguete seco', 'feijão preto seco', 'pesado seco', 'carne seca com espaguete seco', 'crustáceos', 'secou', 'carne seca', 'carne-seca', 'frutas secas'].map(C.falaCru), [true, true, true, true, true, true, false, false, false, false, false]);
+    assert.deepStrictEqual(['2 fatias', 'fatia', 'meia unidade média', '1/2 xícara', '1,5 copo', '200 ml', '30g', '½ pão', '0 x'].map(C.unidadesDe), [2, 1, 0.5, 0.5, 1.5, 1, 1, 0.5, 1]);
+    assert.deepStrictEqual(['2 fatias', 'meia unidade média', '1/2 xícara', '½ pão', '200 ml', 'fatia', '1 pote', '2'].map(C.porUnidade), ['fatias', 'unidade média', 'xícara', 'pão', '200 ml', 'fatia', '1 pote', '2']);
+    assert.strictEqual(vem({ id: 'm1', qtd: 2, medida: 'fatias', gramas: 100 })[0].g, 50, 'sem o número no nome, a conta do modelo não conta');
+    assert(/^t226\|[^|]*\|unidade média=310 g; /.test(linhas.find((l) => l.startsWith('t226|'))));
+    assert.deepStrictEqual(['2 1/2 biscoitos', '2 e 1/2 biscoitos', '2 ½ biscoitos', '2½ biscoitos', '2 e meia fatias', '1 1/2 xícara', '12/5 x', '1 1/0 x'].map((n) => [C.unidadesDe(n), C.porUnidade(n)]),
+      [[2.5, 'biscoitos'], [2.5, 'biscoitos'], [2.5, 'biscoitos'], [2.5, 'biscoitos'], [2.5, 'fatias'], [1.5, 'xícara'], [2.4, 'x'], [1, '1 1/0 x']]);
+    // medidas que ficariam com o mesmo nome vão com o nome inteiro, e voltam iguais
+    for (const medidas of [[{ nome: 'meia unidade média', g: 155 }, { nome: 'unidade média', g: 280 }], [{ nome: '2 fatias', g: 47 }, { nome: '3 fatias', g: 90 }]]) {
+      const a = { id: 'x:1', nome: 'X', fonte: 'meu', marca: '', base: 'g', por100: { kcal: 100 }, medidas }, L2 = C.listaIA({ tabela: [], meus: [a], salvas: [], usos: new Map() });
+      for (const m of medidas) for (const vezes of [0.5, 1, 2]) {
+        const [medida, n] = C.nomeIA(medidas, m), r = C.itensDaIA({ itens: [{ id: 'm1', dito: 'x', qtd: vezes * n, medida, gramas: vezes * m.g, origem: 'dita', refeicao: '' }] }, L2.mapa, '')[0];
+        assert.deepStrictEqual([r.medida.nome, r.qtd, r.g], [m.nome, vezes, vezes * m.g], L2.alimentos);
+      }
+    }
+    assert.deepStrictEqual([[1, 'unidade de 155 g', 155], [1, 'meia unidade de 155 g', 155]].map(([qtd, medida, gramas]) => vem({ id: 't226', qtd, medida, gramas })[0].g), [155, 155], 'o peso dito é o de uma unidade');
+    const total = (texto, g) => vem({ id: 't377', qtd: g, medida: 'g', gramas: g }, texto)[0].origem;
+    assert.deepStrictEqual([total('2 bifes de 150 g', 300), total('dois bifes grelhados de 150 g', 300), total('2x150g de bife', 300), total('10 morangos e um bife', 120), total('comi um pão de 50 g e carne', 100)], ['dita', 'dita', 'dita', 'estimada', 'estimada']);
+    const latas = [{ nome: 'lata 350 ml', g: 350 }, { nome: 'lata 269 ml', g: 269 }, { nome: 'pote', g: 170 }], qual = (d) => (C.acharMedida(latas, d) || {}).g;
+    assert.deepStrictEqual(['lata 269 ml', 'lata de 350ml', 'latas', 'lata de 473 ml', 'pote de 170 g', 'copo', ''].map(qual), [269, 350, 350, undefined, 170, undefined, undefined]);
+    // a correção devolve o item como foi mandado: "1 × 2 fatias" não encolhe
+    assert.deepStrictEqual([[1, 50], [2, 50], [2, 100], [4, 100]].map(([qtd, gramas]) => vem({ id: 'm1', qtd, medida: '2 fatias', gramas })[0].g), [50, 50, 100, 100]);
+    assert.deepStrictEqual([[1, 'unidade', 310], [0.5, 'unidade', 155], [1, 'meia unidade média', 155], [1, 'unidade', null]].map(([qtd, medida, gramas]) => vem({ id: 't226', qtd, medida, gramas })[0].g), [310, 155, 155, 310]);
+    assert.deepStrictEqual([vem({ id: 't377', qtd: 1, medida: 'bife', gramas: 120 }, 'um bife')[0].origem, vem({ id: 't377', qtd: 2, medida: 'bifes', gramas: 300 }, '2 bifes de 150 g')[0].origem], ['estimada', 'dita']);
+    assert.deepStrictEqual([vem({ id: 's1.3', qtd: 0.5, medida: 'porção' })[0].pronto.nutri.kcal, vem({ id: 's1.3', qtd: 30, medida: 'g' })[0].pronto.nutri.kcal, rapido.item.nutri.kcal], [60, 120, 120], 'metade não mexe na refeição salva');
+    const pizza = vem({ id: '', dito: rapido.item.nome, qtd: 2, medida: 'fatias', gramas: 200, por100: { kcal: 270 } })[0], semId = vem({ id: '', dito: rapido.item.nome, qtd: 1, medida: 'porção', gramas: null, por100: { kcal: 400 } })[0];
+    assert.deepStrictEqual([pizza.pronto, pizza.g, pizza.a.fonte, semId.pronto, semId.g], [undefined, 200, 'ia', undefined, null], 'só o id leva à adição rápida; sem ele, a pessoa confere');
+    assert.deepStrictEqual(vem({ id: 's1', qtd: 0.5, medida: 'marmita' }).map((i) => i.g || i.pronto.nutri.kcal), [75, 50, 60]);
+    // correção: par a par
+    const li = (id, g, refeicao, mais) => ({ a: por(id), qtd: g, medida: null, g, refeicao, origem: 'dita', dito: id, ...mais }), antes = [li('taco:3', 100, 'r2', { origem: 'estimada', dito: 'arroz' }), li('taco:3', 50, 'r3'), li('taco:182', 75, 'r3')];
+    const ver = (novos) => { const r = C.casar(antes, novos); return [r.itens.map((i) => [i.g, i.refeicao, i.mudou, i.dito]), r.saiu.map((v) => v.g)]; };
+    assert.deepStrictEqual(ver([li('taco:3', 100, 'r2'), li('taco:3', 80, ''), li('taco:182', 75, '')]), [[[100, 'r2', false, 'arroz'], [80, 'r3', true, 'taco:3'], [75, 'r3', false, 'taco:182']], []]);
+    assert.deepStrictEqual(ver([li('taco:3', 100, 'r2'), li('taco:182', 75, 'r2')]), [[[100, 'r2', false, 'arroz'], [75, 'r2', true, 'taco:182']], [50]], 'mudar de refeição não é sair da lista');
+    assert.strictEqual(C.casar(antes, [li('taco:3', 100, 'r2')]).itens[0].origem, 'estimada', 'repetir não transforma palpite em dito');
+    const editado = { ...por('taco:3'), por100: { kcal: 400 }, medidas: [] }, fatia = { nome: 'colher', g: 50 };
+    const deNovo = C.casar([li('taco:3', 100, 'r2', { qtd: 2, medida: fatia, origem: 'estimada' })], [{ ...li('taco:3', 100, 'r2'), a: editado }]).itens[0];
+    assert.deepStrictEqual([deNovo.a.por100.kcal, deNovo.medida, deNovo.qtd, deNovo.g, deNovo.mudou], [400, null, 100, 100, false], 'a ficha corrigida no meio vale, e a medida que sumiu vira gramas');
+    assert.deepStrictEqual(['pesei: 100 g', 'faltou 80 g de banana'].map((txt) => { const i = C.casar(antes, [li('taco:3', 100, 'r2')], txt).itens[0]; return [i.origem, i.mudou]; }), [['dita', true], ['estimada', false]]);
+    // adição rápida vai na lista atual e volta como qualquer item
+    const orig = (kcal) => ({ nome: 'Adição rápida', nutri: { kcal } }), wh = (kcal, parte, refeicao) => ({ pronto: { ...orig(kcal), nutri: { kcal: kcal * parte } }, orig: orig(kcal), parte, refeicao, dito: 'Adição rápida' });
+    const vejo = (velhas, lidos) => { const r = C.casar(velhas, lidos); return [r.itens.map((i) => [i.pronto.nutri.kcal, i.refeicao, i.mudou]), r.saiu.length]; };
+    assert.deepStrictEqual(vejo([wh(120, 1, 'r2')], [wh(120, 0.5, '')]), [[[60, 'r2', true]], 0], 'metade');
+    assert.deepStrictEqual(vejo([wh(120, 1, 'r1')], [wh(120, 1, 'r1'), wh(120, 1, 'r3')]), [[[120, 'r1', false], [120, 'r3', true]], 0], 'outra no jantar');
+    assert.deepStrictEqual(vejo([wh(120, 1, 'r1')], [wh(120, 1, 'r3')]), [[[120, 'r3', true]], 0], 'mudou de horário');
+    assert.deepStrictEqual(vejo([wh(120, 1, 'r2')], [wh(120, 1, ''), wh(300, 1, '')]), [[[120, 'r2', false], [300, '', true]], 0], 'mesmo nome, outra coisa');
+    assert.deepStrictEqual(vejo([wh(120, 1, 'r2'), wh(300, 1, 'r2')], [wh(300, 1, 'r2')]), [[[300, 'r2', false]], 1], 'tirou a certa');
+    assert.deepStrictEqual([C.idNoPedido(L.mapa, vem({ id: 's1.3', qtd: 0.5, medida: 'porção' })[0]), C.idNoPedido(L.mapa, wh(999, 1, 'r2')), C.idNoPedido(L.mapa, vem({ id: 't226', qtd: 1, medida: 'g', gramas: 1 })[0])], ['s1.3', '', 't226']);
+    const gemeas = new Map([5, 40].map((proteina, n) => [`s${n + 1}.1`, { item: { nome: 'Adição rápida', nutri: { kcal: 250, proteina } } }]));
+    assert.strictEqual(C.idNoPedido(gemeas, C.itensDaIA({ itens: [{ id: 's2.1', dito: 'shake', qtd: 1, medida: 'porção', gramas: null, origem: 'costume', refeicao: '' }] }, gemeas, '')[0]), 's2.1', 'mesmo nome e calorias, outra proteína');
+    const ia = (kcal) => ({ a: { id: '', nome: 'Barra', fonte: 'ia', por100: { kcal } }, g: 40, refeicao: 'r2', dito: 'barra' });
+    assert.deepStrictEqual([C.casar([ia(400)], [ia(400)]).itens[0].mudou, C.casar([ia(400)], [ia(300)]).itens[0].a.por100.kcal], [false, 300]);
+    // sorteio com semente: qualquer saída do modelo dá quantidade positiva coerente com a medida, ou nada
+    let semente = 7; const sorte = (n) => (semente = (semente * 48271) % 2147483647) % n, um = (l) => l[sorte(l.length)], ids = [...L.mapa.keys(), 'z9', ''];
+    for (let k = 0; k < 4000; k++) {
+      const saida = { itens: Array.from({ length: 1 + sorte(5) }, () => ({ id: um(ids), dito: um(['arroz', 'x', '']), qtd: um([null, 0.5, 1, 2, 150]), medida: um(['', 'g', 'ml', 'fatia', 'colher', 'colher de sopa', '2 fatias', '2']), gramas: um([null, 30, 150]), origem: um(['dita', 'costume', 'estimada']), refeicao: um(['', 'r2']), por100: um([null, { kcal: 100 }]) })) };
+      for (const i of C.itensDaIA(saida, L.mapa, um(['', '150 g', '1,5 kg']))) {
+        assert(i.pronto || i.g === null || i.g > 0, JSON.stringify(i));
+        if (i.medida) assert(i.a.medidas.includes(i.medida) && Math.abs(i.qtd * i.medida.g - i.g) < 0.1, JSON.stringify(i));
+        else if (!i.pronto) assert.strictEqual(i.qtd, i.g);
+        if (i.a && i.a.fonte === 'ia') assert(i.a.id === '' && i.a.por100);
+      }
+      // devolver a lista como ela foi mandada não muda nada, seja qual for a medida; e nada some nem dobra
+      const lista = C.itensDaIA(saida, L.mapa, '').map((i) => ({ ...i, refeicao: um(['r2', 'r3']) }));
+      const eco = lista.map((i) => (i.pronto ? { id: C.idNoPedido(L.mapa, i), dito: i.pronto.nome, qtd: i.parte, medida: 'porção', gramas: null, origem: i.origem, refeicao: um([i.refeicao, '']) } : { id: C.idNoPedido(L.mapa, i), dito: i.a ? i.a.nome : i.dito, qtd: i.medida ? i.qtd * C.unidadesDe(i.medida.nome) : i.qtd, medida: i.medida ? C.porUnidade(i.medida.nome) : i.a ? i.a.base : 'g', gramas: i.g, origem: i.origem, refeicao: um([i.refeicao, '']), por100: i.a && i.a.fonte === 'ia' ? i.a.por100 : null }));
+      const fora = sorte(3) === 0 && eco.length ? sorte(eco.length) : -1, volta = C.casar(lista, C.itensDaIA({ itens: eco.filter((x, n) => n !== fora) }, L.mapa, ''));
+      assert.strictEqual(volta.itens.length + volta.saiu.length, lista.length);
+      if (fora < 0) {
+        const s = (l) => l.map((i) => [i.pronto ? i.pronto.nome + i.pronto.nutri.kcal : i.a && i.a.id, i.g, i.origem].join()).sort();
+        assert.deepStrictEqual([s(volta.itens), volta.saiu], [s(lista), []], JSON.stringify([lista.map((i) => [i.dito, i.g, i.refeicao]), eco]));
+      } else assert.strictEqual(volta.saiu.length, 1);
+      C.faltouDaSalva(saida, L.mapa);
+    }
+  }
+
   // Mifflin: 70 kg, 180 cm, 30 anos, homem = 1680; 60 kg, 165 cm, 30 anos, mulher = 1320
   const h = { sexo: 'm', nascimento: '1996-06-10', altura: 180, kg: 70, atividade: 'sedentario', ritmo: 0 }, m = { ...h, sexo: 'f', altura: 165, kg: 60 };
   assert.deepStrictEqual([C.calcularMeta(h, '2026-06-10').repouso, C.calcularMeta(m, '2026-06-10').repouso], [1680, 1320]);

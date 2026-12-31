@@ -166,6 +166,19 @@ export function conferir(lido) {
 // ---------------------------------------------------------------------
 // Rota
 // ---------------------------------------------------------------------
+/**
+ * Conta mais uma foto no teto do dia (rótulo e prato juntos); false quando ele acabou. Só um número por data no KV, sem dizer de quem.
+ * ponytail: contagem aproximada (o KV atrasa até 60 s), basta para proteger a cota.
+ */
+export async function contarFoto(env) {
+  if (!env.PLANOS) return true;
+  const dia = 'fotos:' + new Date().toISOString().slice(0, 10);
+  const n = await env.PLANOS.get(dia).then(Number, () => NaN);   // não deu para ler: segue sem contar, senão o put zeraria a conta do dia
+  if (n >= TETO_DO_DIA) return false;
+  if (n >= 0) await env.PLANOS.put(dia, String(n + 1), { expirationTtl: 172800 }).catch(() => {});
+  return true;
+}
+
 export async function rotulo(req, env, responder, perguntar) {
   if (req.method !== 'POST') return responder(405, { erro: 'use POST' });
   if (!env.GEMINI_API_KEY) return responder(500, { erro: 'a chave do Gemini não foi configurada no Worker' });
@@ -177,13 +190,7 @@ export async function rotulo(req, env, responder, perguntar) {
   // só JPEG (FF D8 FF): é o que a página gera; a foto original (HEIC, 5 MB, com o lugar onde foi tirada) nunca chega aqui
   if (bytes.length < 3000 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) return responder(400, { erro: 'mande a foto em JPEG' });
 
-  // teto do dia: só um número por data no KV, sem dizer de quem. ponytail: contagem aproximada (KV atrasa até 60 s), basta para proteger a cota
-  const dia = 'fotos:' + new Date().toISOString().slice(0, 10);
-  if (env.PLANOS) {
-    const n = await env.PLANOS.get(dia).then(Number, () => NaN);   // não deu para ler: segue sem contar, senão o put zeraria a conta do dia
-    if (n >= TETO_DO_DIA) return responder(429, { erro: 'o limite de fotos de hoje acabou — digite os valores' });
-    if (n >= 0) await env.PLANOS.put(dia, String(n + 1), { expirationTtl: 172800 }).catch(() => {});
-  }
+  if (!(await contarFoto(env))) return responder(429, { erro: 'o limite de fotos de hoje acabou — digite os valores' });
   const foto = bytes.toBase64();
   const r = await perguntar(env, () => pedidoDoRotulo(foto));
   if (r.erro) return responder(r.status, { erro: r.erro });

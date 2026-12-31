@@ -633,6 +633,29 @@ html { accent-color: var(--marca); caret-color: var(--marca); scrollbar-color: v
 .comida-topo { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .comida .comida-topo .comida-busca { flex: 1 1 140px; margin: 0; }
 .comida-topo .btn { min-height: 46px; padding: 0 14px; flex: none; }
+.comida-descrever { min-height: 46px; margin-bottom: 10px; }
+/* refeição por texto ou foto */
+.comida textarea { width: 100%; min-height: 84px; resize: vertical; padding: 10px 12px; border: 1px solid var(--linha-forte); border-radius: 8px; background: #fff; font: inherit; }
+.comida textarea:focus { border-color: var(--marca); outline: 2px solid var(--marca-clara); outline-offset: 0; }
+.desc-foto { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.desc-foto img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; }
+.desc-foto .btn-mini { min-height: 40px; }
+.desc-foto .btn-primario { margin-left: auto; }
+.desc-nota { margin: 0 0 10px; font-weight: 600; font-size: .92rem; overflow-wrap: anywhere; }
+.desc-nota:empty, #desc-aviso:empty { display: none; }
+#desc-lista { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--linha); }
+#desc-lista h3 { margin: 0 0 10px; font-size: 1rem; }
+#desc-lista h3:focus { outline: none; }
+.desc-ref ul { list-style: none; margin: 0 0 14px; padding: 0; border-top: 1px solid var(--linha); }
+.desc-ref li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; padding: 10px 0; border-bottom: 1px solid var(--linha); }
+.desc-ref li select, .desc-ref li input { min-height: 44px; min-width: 0; width: 100%; padding: 8px 10px; border: 1px solid var(--linha-forte); border-radius: 8px; background: #fff; font: inherit; }
+.desc-ref li select:focus, .desc-ref li input:focus { border-color: var(--marca); outline: 2px solid var(--marca-clara); outline-offset: 0; }
+.desc-ref li > .btn-icone { justify-self: end; }
+.desc-qtd { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 8px; }
+.desc-ref li > b { align-self: center; min-width: 4.6rem; text-align: right; }
+.desc-ref li > small { grid-column: 1 / -1; color: var(--tinta-3); font-size: .84rem; overflow-wrap: anywhere; }
+.desc-ref li > small b { color: var(--aviso); font-weight: 600; }
+.desc-ref li > strong { align-self: center; font-weight: 600; overflow-wrap: anywhere; }
 /* câmera: o que aparece aqui (4:3) é o pedaço da imagem que o leitor olha */
 .palco { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; max-height: 52dvh; width: 100%; margin-bottom: 10px; border-radius: 12px; background: var(--tinta); overflow: hidden; }
 .palco video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }

@@ -3,7 +3,7 @@
  * A rede vem sempre primeiro, para a página nunca ficar presa numa versão velha; a cópia guardada só
  * entra quando a rede falha ou demora. O Worker (nuvem e assistente) nunca passa por aqui.
  */
-const CACHE = 'bodyplus-5';
+const CACHE = 'bodyplus-6';
 // o leitor de código de barras (web/lib, 1 MB) só é guardado depois do primeiro uso, e fica: a troca de versão não o apaga
 const LEITOR = 'body-leitor';
 const ESPERA_MS = 4000;

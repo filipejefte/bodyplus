@@ -204,8 +204,146 @@
     return Math.abs(m - por100.kcal) > Math.max(40, 0.3 * Math.max(m, por100.kcal));
   }
 
+  // ---------------------------------------------------------------------
+  // Refeição por texto ou foto (worker/comida.js escolhe na lista; as contas ficam aqui)
+  // ---------------------------------------------------------------------
+  const celula = (s) => String(s || '').replace(/[|\s]+/g, ' ').trim();
+  /**
+   * O que vai para o modelo: linhas "id|nome|medidas|costume", com ids curtos, e o mapa para voltar deles.
+   * `usos` = último item de cada alimento; `salvas` = [{nome, itens: [{item, a}]}].
+   */
+  function listaIA({ tabela, meus, salvas, usos }) {
+    const mapa = new Map();
+    const linha = (id, a) => {
+      mapa.set(id, { a });
+      const u = usos.get(a.id), medidas = (a.medidas || []).map((m) => { const [nome, n] = nomeIA(a.medidas, m); return `${nome}=${arred(m.g / n, 1)} ${a.base}`; }).join('; ');
+      const [un, vezes] = u && u.medida ? nomeIA(a.medidas, { nome: u.medida }) : [];
+      const costume = !u || !ehNum(u.g) ? '' : `costume ${un ? `${arred(u.qtd * vezes)} ${un} = ` : ''}${arred(u.g, 1)} ${a.base}`;
+      return [id, celula(a.nome) + (a.marca ? `, ${celula(a.marca)}` : ''), medidas, costume].join('|').replace(/\|+$/, '');
+    };
+    let extra = 0;
+    const alimentos = [...meus.map((a, i) => linha('m' + (i + 1), a)), ...tabela.map((a) => linha(a.id.startsWith('taco:') ? 't' + a.id.slice(5) : 'x' + (extra += 1), a))];
+    const refs = salvas.map((s, i) => {
+      const id = 's' + (i + 1);
+      mapa.set(id, { salva: s.itens });
+      return [`${id}|${celula(s.nome)}`, ...s.itens.map(({ item, a }, j) => { mapa.set(`${id}.${j + 1}`, { item, a }); return `${id}.${j + 1}|${celula(item.nome)}|${ehNum(item.g) ? arred(item.g, 1) + ' ' + (item.base || 'g') : 'porção'}`; })].join('\n');
+    });
+    return { alimentos: alimentos.join('\n'), salvas: refs.join('\n'), mapa };
+  }
+
+  // o cru que ninguém come cru: 200 g de macarrão no prato viram 740 kcal se a linha for a do pacote. Fruta, salada, ovo e aveia ficam.
+  const COZINHA = /^(arroz|macarrao|feijao|grao-de-bico|guandu|tremoco|carne|frango|peru|porco|toucinho|hamburguer|quibe|croquete|pastel|pao|abadejo|atum|bacalhau|camarao|corimba|lambari|merluza|pescada|pintado|porquinho|salmao|tucunare),/;
+  const vaiCru = (nome) => { const n = semAcento(nome); return /\bcr[ua]\b/.test(n) && COZINHA.test(n) && !n.startsWith('feijao, broto'); };
+  const SECO_PRONTO = /\b(carnes?|frutas?|vinhos?(?: (?:branco|tinto|rose))?|espumantes?|damascos?|cocos?|uvas?|tomates?|ameixas?)[ -]sec[oa]s?\b/g;      // "seco" aqui não é o do pacote
+  const falaCru = (txt) => /\b(cr[ua]s?|sec[oa]s?|sashimis?|sushis?|carpaccio|tartare?|ceviche)\b/.test(semAcento(txt).replace(SECO_PRONTO, ''));
+
+  /** Itens da refeição salva que o modelo deixou de fora: "sem o feijão" ou esquecimento, a pessoa precisa saber. */
+  function faltouDaSalva(saida, mapa) {
+    const ids = new Set(saida.itens.map((i) => i.id)), postos = new Set([...ids].map((id) => mapa.get(id)).filter((e) => e && e.a).map((e) => e.a.id));
+    const usadas = new Set([...ids].map((id) => (/^(s\d+)\./.exec(id) || [])[1]).filter((s) => s && !ids.has(s)));
+    return [...mapa].filter(([id, e]) => e.item && usadas.has(id.split('.')[0]) && !ids.has(id) && !(e.a && postos.has(e.a.id))).map(([, e]) => e.item.nome);
+  }
+
+  /**
+   * A medida da lista que a pessoa quis dizer: "fatias" → "fatia média", "colher de sopa" → "colher de sopa cheia".
+   * Tamanho dito precisa bater: "copo de 300 ml" não é o "copo de 200 ml".
+   */
+  function acharMedida(todas, dita) {
+    const chave = (s) => semAcento(celula(s)), exata = [celula, porUnidade].map((f) => (todas || []).find((m) => chave(f(m.nome)) === chave(dita))).find(Boolean);
+    if (exata) return exata;
+    const tamanhos = (s) => [...chave(s).matchAll(/(\d+(?:[.,]\d+)?) ?(?:g|ml)\b/g)].map((x) => lerNum(x[1])), quer = tamanhos(dita);
+    const medidas = (todas || []).filter((m) => quer.every((n) => arred(m.g / unidadesDe(m.nome) * unidadesDe(dita), 1) === n || tamanhos(m.nome).includes(n)));
+    const q = palavras(dita).filter((w) => !LIGACOES.has(w) && !/^\d+(g|ml)?$/.test(w) && !(quer.length && /^(g|ml)$/.test(w))).map(raizDe);
+    return (q.length && medidas.map((m) => [m, palavras(m.nome).map(raizDe)]).filter(([, p]) => q.every((w) => p.includes(w))).sort((x, y) => x[1].length - y[1].length).map((x) => x[0])[0]) || null;
+  }
+  const MISTO = /^(\d+)(?: ?(?:e )?½| e mei[ao]\b| (?:e )?(\d+) ?\/ ?([1-9]\d*))\s*/i;
+  /** Quantas unidades cabem na medida, pelo nome: "2 fatias" → 2, "2 1/2 biscoitos" → 2,5, "meia unidade" → 0,5, "fatia" e "200 ml" → 1. */
+  function unidadesDe(nome) {
+    const x = MISTO.exec(String(nome).trim());
+    if (x) return Number(x[1]) + (x[2] ? Number(x[2]) / Number(x[3]) : 0.5) || 1;
+    const n = semAcento(nome).trim(), m = /^(\d+ ?\/ ?\d+|\d+(?:[.,]\d+)?) ?([a-z]*)/.exec(n);
+    if (/^(mei[ao]\b|½)/.test(String(nome).trim().toLowerCase())) return 0.5;
+    return (m && !['g', 'kg', 'ml', 'l'].includes(m[2]) && lerNum(m[1].replace(/ /g, ''))) || 1;
+  }
+  /** O nome que vai para o modelo, sempre de uma unidade: "2 fatias" de 50 g vai como "fatias", 25 g. Com o número junto ele erra a conta. */
+  const porUnidade = (nome) => (unidadesDe(nome) === 1 ? celula(nome) : celula(nome).replace(MISTO, '').replace(/^(mei[ao]\b|½|[\d.,/ ]+)\s*/i, '') || celula(nome));
+  /** [nome, unidades] da medida para o modelo. Se outra medida do alimento ficaria com o mesmo nome, vai o nome inteiro, como uma unidade. */
+  const nomeIA = (medidas, m) => { const c = (x) => semAcento(porUnidade(x.nome)); return (medidas || []).some((x) => x.nome !== m.nome && c(x) === c(m)) ? [celula(m.nome), 1] : [porUnidade(m.nome), unidadesDe(m.nome)]; };
+  /** Os números que a pessoa escreveu, também em quilos e litros: "1,5 kg" vale 1,5 e 1500. */
+  const numerosDe = (txt) => new Set((String(txt).match(/\d+(?:[.,]\d+)*/g) || []).map(lerNum).filter((n) => n !== null).flatMap((n) => [n, n * 1000]));
+
+  const POR_EXTENSO = { dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6 };
+  /** Os totais que a pessoa disse por unidade: "2 bifes de 150 g" → 300, "duas latas de 350 ml" → 700. */
+  const totaisDe = (txt) => [...semAcento(txt).matchAll(/\b(\d+|dois|duas|tres|quatro|cinco|seis)(?: ?x ?| (?:[a-z]+ ){1,4}?(?:de|com) )(\d+(?:[.,]\d+)?) ?(?:g|gr|gramas|ml)\b/g)]
+    .map(([, n, p]) => arred((POR_EXTENSO[n] || Number(n)) * lerNum(p), 3));
+
+  /**
+   * A lista do modelo → itens para conferir: {a, qtd, medida, g, origem, refeicao, dito}. `a` nulo = nada serve, a pessoa escolhe.
+   * As gramas vêm da medida do alimento quando ela existe. "Dita" sem medida na tabela só vale se o peso está no texto: os 120 g de
+   * "um bife" são palpite do modelo.
+   */
+  function itensDaIA(saida, mapa, texto) {
+    const ditos = new Set([...numerosDe(texto), ...totaisDe(texto)]), out = [];
+    for (const i of saida.itens) {
+      const e = mapa.get(i.id) || {}, comum = { refeicao: i.refeicao, dito: i.dito };
+      const nome = i.dito.replace(/^./, (c) => c.toUpperCase()), peso = ['g', 'ml'].includes(i.medida);
+      const parte = !peso && i.qtd && i.qtd <= 10 ? i.qtd : 1;      // "metade da marmita", na refeição inteira ou na adição rápida, que não tem peso
+      const rapida = ({ item, a }) => ({ ...comum, a, orig: item, parte, qtd: null, medida: null, g: null, origem: 'costume', dito: item.nome,
+        pronto: parte === 1 || !item.nutri ? item : { ...item, nutri: Object.fromEntries(Object.entries(item.nutri).map(([k, v]) => [k, ehNum(v) ? arred(v * parte) : v])) } });
+      if (e.salva) {
+        out.push(...e.salva.map((s) => { const g = ehNum(s.item.g) ? arred(s.item.g * parte, 1) : null; return g === null ? rapida(s) : { ...comum, a: s.a, qtd: g, medida: null, g, origem: parte === 1 ? 'costume' : 'dita', dito: s.item.nome, ...(parte === 1 ? {} : { antes: s.item.g }) }; }));
+        continue;
+      }
+      if (e.item && !ehNum(e.item.g)) { out.push(rapida(e)); continue; }
+      const a = e.a || (i.por100 ? { id: '', nome, marca: '', fonte: 'ia', base: i.medida === 'ml' ? 'ml' : 'g', por100: i.por100, medidas: [] } : null);
+      const medida = !peso && a && i.qtd ? acharMedida(a.medidas, i.medida) : null;
+      let qtd = medida ? i.qtd / unidadesDe(medida.nome) : 0;       // 2 na medida "2 fatias" é uma vez a medida…
+      if (medida && i.gramas && unidadesDe(i.medida) !== 1 && Math.abs(i.qtd * medida.g - i.gramas) <= Math.abs(qtd * medida.g - i.gramas)) qtd = i.qtd;   // …ou duas, se ele repetiu o nome com o número: quem diz são as gramas
+      const g = medida ? arred(qtd * medida.g, 3) : i.gramas;
+      const palpite = i.origem === 'dita' && !medida && !ditos.has(g) && (peso || !i.qtd || !ditos.has(arred(g / i.qtd, 3)));   // "2 latas de 350 ml" foi dito
+      const origem = e.item ? (g === arred(e.item.g, 1) ? 'costume' : 'dita') : palpite ? 'estimada' : i.origem;
+      out.push({ ...comum, a, qtd: medida ? arred(qtd, 3) : g, medida, g, origem, ...(e.item && g !== arred(e.item.g, 1) ? { antes: e.item.g } : {}) });
+    }
+    return out;
+  }
+  /** A mesma adição rápida? O nome não basta: quem não preenche o nome grava todas como "Adição rápida". */
+  const mesmaRapida = (x, y) => x.nome === y.nome && CAMPOS.every((k) => ((x.nutri || {})[k] ?? null) === ((y.nutri || {})[k] ?? null));
+  /**
+   * Correção: casa cada item novo com um antigo, um a um. O que não mudou volta como estava (medida, origem, o que a pessoa disse);
+   * refeição vazia herda a do par. O alimento é sempre o de agora: a pessoa pode ter corrigido a ficha no meio. `texto` é só o desta
+   * correção: "pesei o bife: 120 g" tira a dúvida do palpite de 120 g. Devolve {itens, saiu}: `mudou` marca os alterados e os novos.
+   */
+  function casar(velhos, novos, texto = '') {
+    const agora = numerosDe(texto), mesmo = (i, v) => (i.pronto || v.pronto ? Boolean(i.pronto && v.pronto) && mesmaRapida(i.orig, v.orig) : i.a && v.a ? i.a.id === v.a.id && (i.a.id || semAcento(i.a.nome) === semAcento(v.a.nome)) : !i.a && !v.a && semAcento(i.dito) === semAcento(v.dito));
+    const livres = new Set(velhos), par = new Map();
+    for (const serve of [(i, v) => i.refeicao === v.refeicao, (i) => !i.refeicao, () => true])
+      for (const i of novos) if (!par.has(i)) for (const v of livres) if (mesmo(i, v) && serve(i, v)) { par.set(i, v); livres.delete(v); break; }
+    const itens = novos.map((i) => {
+      const v = par.get(i);
+      if (!v) return { ...i, mudou: true };
+      if (i.pronto) return i.parte === v.parte ? { ...v, refeicao: i.refeicao || v.refeicao, mudou: Boolean(i.refeicao) && i.refeicao !== v.refeicao } : { ...i, refeicao: i.refeicao || v.refeicao, mudou: true };
+      const refeicao = i.refeicao || v.refeicao, g = v.g || 0;
+      const valores = !i.a || i.a.id || CAMPOS.every((k) => (i.a.por100[k] ?? null) === (v.a.por100[k] ?? null));   // a estimativa da IA também pode ser corrigida
+      const igual = valores && Math.abs(g - (i.g || 0)) <= Math.min(0.5, g * 0.02);
+      const a = i.a && i.a.id ? i.a : v.a, medida = (v.medida && a && (a.medidas || []).find((m) => m.nome === v.medida.nome && m.g === v.medida.g)) || null;
+      const disse = igual && v.origem === 'estimada' && i.origem === 'dita' && agora.has(i.g);
+      return igual ? { ...v, a, medida, qtd: v.medida && !medida ? v.g : v.qtd, refeicao, origem: disse ? 'dita' : v.origem, mudou: disse || refeicao !== v.refeicao } : { ...i, refeicao, dito: v.dito, mudou: true };
+    });
+    return { itens, saiu: [...livres] };
+  }
+  /** O id de um item da lista neste pedido, ou '': alimento pela linha dele, adição rápida pela da refeição salva de onde veio. */
+  function idNoPedido(mapa, i) {
+    const acha = (serve) => ([...mapa].find(([, e]) => serve(e)) || [''])[0];
+    return i.pronto ? acha((e) => e.item && !ehNum(e.item.g) && mesmaRapida(e.item, i.orig)) : i.a && i.a.id ? acha((e) => e.a && !e.item && e.a.id === i.a.id) : '';
+  }
+  /** Quantos dias atrás a pessoa disse que foi (0, 1, 2), ou null. Só vale se a palavra está mesmo no texto. */
+  function diaDaIA(dia, texto) {
+    const n = ['hoje', 'ontem', 'anteontem'].indexOf(dia);
+    return n >= 0 && palavras(texto).includes(dia) ? n : null;
+  }
+
   const CONTAS = { NUTRIENTES, CAMPOS, ATIVIDADES, ROTINAS, PISO, dia, isoDoDia, semAcento, arred, ehNum, lerNum, porGramas, nutriDe, somar, kcalDosMacros, por100DoRotulo,
-    metaDoDia, idade, calcularMeta, indexar, buscar, chaveDe, recentes, expandir, consultaOff, doOff, rascunhoOff, lerCodigo, estranho };
+    metaDoDia, idade, calcularMeta, indexar, buscar, chaveDe, recentes, expandir, consultaOff, doOff, rascunhoOff, lerCodigo, estranho, listaIA, acharMedida, itensDaIA, diaDaIA, vaiCru, falaCru, faltouDaSalva, unidadesDe, porUnidade, nomeIA, casar, idNoPedido };
   if (typeof module !== 'undefined' && module.exports) { module.exports = CONTAS; return; }
 
   // ---------------------------------------------------------------------

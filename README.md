@@ -109,9 +109,21 @@ comeu, por refeição, contra a sua meta de calorias, proteínas, carboidratos e
 gorduras.
 
 - **+ Adicionar** abre a busca. Os alimentos vêm da **TACO** (Unicamp), completada
-  com alguns do **USDA** que ela não tem (leite, iogurte grego, whey, quinoa).
+  com alguns do **USDA** que ela não tem (leite, iogurte grego, whey, quinoa, macarrão cozido).
   Toque no nome para escolher a quantidade, em gramas ou em medida caseira, ou no
   **+** para repetir a última quantidade direto.
+- **Descrever refeição** (o botão no canto de baixo, ou dentro de + Adicionar):
+  escreva "almocei 3 colheres de arroz, uma concha de feijão e um bife" ou use uma
+  foto do prato. O Body+ monta a lista, você confere, ajusta na linha ou por texto
+  ("o arroz foi 200 g, tira o tomate") e só então adiciona. As calorias vêm da
+  tabela e dos seus alimentos; o que não está lá entra marcado como estimativa da
+  IA. Também entende as refeições salvas pelo nome ("a marmita com 50 g a mais de
+  arroz"). **Pela foto, a quantidade é um palpite**: errar um terço é comum, prato
+  cheio costuma sair com menos do que tem, e óleo e molho não aparecem. O texto, a
+  foto, os seus alimentos, as refeições salvas e a última quantidade que você
+  registrou de cada alimento nos últimos 90 dias vão para o Gemini, do Google, que
+  pode usá-los para melhorar os produtos dele, com revisão por pessoas. O Body+ não
+  guarda a foto.
 - **Recentes** traz primeiro o que você costuma comer naquela refeição.
 - **Refeições**: monte uma vez no diário e use **⋯ → Salvar como refeição**.
   Depois ela entra inteira com um toque. **⋯ → Copiar de outro dia** também repete.
@@ -195,8 +207,9 @@ supino por flexão") e ele propõe as mudanças. Nada muda até você clicar em
 
 Se o `deploy` recusar os blocos `[[ratelimits]]` do `wrangler.toml`, apague-os e
 rode de novo: o Worker funciona sem eles (só sem o limite por pessoa).
-A foto do rótulo (rota `/rotulo`) usa a mesma chave: 4 fotos por minuto por
-pessoa e 150 por dia no total (`TETO_DO_DIA` em `worker/rotulo.js`). Mudou o
+As fotos do rótulo (rota `/rotulo`) e do prato (`/comida`) usam a mesma chave: 4
+por minuto por pessoa e 150 por dia no total (`TETO_DO_DIA` em `worker/rotulo.js`).
+Refeição só por texto conta no limite de 6 por minuto do assistente. Mudou o
 Worker? Rode `npx wrangler deploy` **antes** de publicar a página.
 Conferência do Worker: `node worker/teste.mjs`.
 
@@ -364,7 +377,7 @@ web/assistente.js     chat do assistente: propõe mudanças, você aplica ou des
 web/registros.js      peso e nutrição: um registro por item no IndexedDB, com junção entre aparelhos
 web/peso.js           tela de peso: tendência, ritmo, gráfico, CSV
 web/alimentos.js      contas da nutrição, busca na tabela e no Open Food Facts
-web/nutricao.js       tela do diário: refeições, metas, meus alimentos, código de barras e foto do rótulo
+web/nutricao.js       tela do diário: refeições, metas, meus alimentos, código de barras, foto do rótulo e refeição descrita
 web/gasto.js          quanto o treino do dia soma na meta: previsto pelo plano ou lido do Garmin
 web/camera.js         câmera: lê o código de barras e reduz a foto do rótulo
 web/lib/              leitor de código de barras (zxing-wasm 3.1.9, com as licenças)
@@ -375,6 +388,7 @@ worker/index.js       Cloudflare Worker: chave do Gemini e planos cifrados (KV) 
 worker/peso.js        caixa de entrada da pesagem automática (atalho do iPhone)
 worker/gemini.js      regra de assunto, conversão do chat e a pergunta aos modelos do Gemini
 worker/rotulo.js      foto da tabela nutricional → valores conferidos
+worker/comida.js      refeição por texto ou foto → alimentos da lista e quantidades, conferidos
 web/builder.js        linhas da planilha → JSON do Garmin (nomes, passos, datas do plano)
 web/pdf-plano.js      leitura do PDF do Time Híbrido (pdf.js, no navegador)
 web/depara.js         De-para padrão exercício → catálogo do Garmin
