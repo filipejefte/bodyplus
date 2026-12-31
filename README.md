@@ -287,6 +287,12 @@ em **recarregar** nela, na página de extensões, e depois recarregue o Body+. S
 esquecer, o Body+ avisa que a extensão está desatualizada e não envia nada (a
 versão antiga faria outra coisa: por exemplo, enviaria em vez de apagar).
 
+**Calorias dos treinos feitos.** Com a meta de nutrição acompanhando o treino,
+o botão **Buscar treinos no Garmin** (em Nutrição) lê as atividades dos últimos
+14 dias numa aba ao lado, que se fecha sozinha. É só leitura. Entra na meta o
+gasto acima do repouso (`calories` menos `bmrCalories`), no lugar do que o plano
+previa. Pela nuvem do Body+, o resultado chega ao celular.
+
 ### Sem a extensão (script de colar)
 
 1. Selecione os treinos e clique em **Gerar script** → **Copiar script**.
@@ -359,6 +365,7 @@ web/registros.js      peso e nutrição: um registro por item no IndexedDB, com 
 web/peso.js           tela de peso: tendência, ritmo, gráfico, CSV
 web/alimentos.js      contas da nutrição, busca na tabela e no Open Food Facts
 web/nutricao.js       tela do diário: refeições, metas, meus alimentos, código de barras e foto do rótulo
+web/gasto.js          quanto o treino do dia soma na meta: previsto pelo plano ou lido do Garmin
 web/camera.js         câmera: lê o código de barras e reduz a foto do rótulo
 web/lib/              leitor de código de barras (zxing-wasm 3.1.9, com as licenças)
 web/nuvem.js          nuvem: código → id + chave, plano e registros cifrados no Worker, conflitos
@@ -375,6 +382,7 @@ web/style.css         visual
 web/teste.js          conferência do montador, do envio, da nuvem, dos registros, do peso e da nutrição: node web/teste.js
 extensao/uploader.js  envio que roda na aba do Garmin (extensão e script de colar)
 extensao/background.js  abre a aba do Garmin e roda o envio nela
+extensao/leitor.js    leitura das atividades feitas, na aba do Garmin
 extensao/ponte.js     liga a página do Body+ à extensão
 extensao/garmin.js    guarda o token da sessão desde o carregamento da aba
 data/treinos.xlsx     seus treinos (abas Cardio, Musculação, De-para)

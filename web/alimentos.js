@@ -82,12 +82,17 @@
     ['sedentario', 'Quase sem exercício', 1.2], ['leve', 'Leve: 1 a 3 treinos por semana', 1.375],
     ['moderado', 'Moderada: 3 a 5 treinos por semana', 1.55], ['intenso', 'Intensa: 6 a 7 treinos por semana', 1.725],
   ];
+  /** Para a meta que acompanha o treino: o dia fora dos treinos, porque eles entram à parte. */
+  const ROTINAS = [
+    ['sentado', 'Sentado quase o dia todo', 1.25], ['em-pe', 'Boa parte do dia em pé', 1.4],
+    ['andando', 'Andando quase o dia todo', 1.6], ['pesado', 'Trabalho físico pesado', 1.8],
+  ];
   const idade = (nascimento, hoje) => +hoje.slice(0, 4) - +nascimento.slice(0, 4) - (hoje.slice(5) < nascimento.slice(5) ? 1 : 0);
 
-  /** Gasto por Mifflin-St Jeor × atividade, menos o déficit do ritmo (kg por semana; negativo = perder). */
-  function calcularMeta({ sexo, nascimento, altura, kg, atividade, ritmo }, hoje) {
-    const anos = idade(nascimento, hoje), fator = ATIVIDADES.find((a) => a[0] === atividade)[2];
-    const repouso = 10 * kg + 6.25 * altura - 5 * anos + (sexo === 'm' ? 5 : -161), gasto = repouso * fator;
+  /** Gasto por Mifflin-St Jeor × atividade, menos o déficit do ritmo (kg por semana; negativo = perder). `extra`: treino por dia que não entra em outro lugar. */
+  function calcularMeta({ sexo, nascimento, altura, kg, atividade, ritmo, extra = 0 }, hoje) {
+    const anos = idade(nascimento, hoje), fator = [...ATIVIDADES, ...ROTINAS].find((a) => a[0] === atividade)[2];
+    const repouso = 10 * kg + 6.25 * altura - 5 * anos + (sexo === 'm' ? 5 : -161), gasto = repouso * fator + extra;
     const pedida = gasto + ritmo * KCAL_POR_KG / 7, piso = PISO[sexo], kcal = Math.round(Math.max(pedida, piso) / 10) * 10;
     const proteina = Math.round(Math.min(1.8 * kg, kcal * 0.35 / 4)), gordura = Math.round(kcal * 0.27 / 9);
     const imc = kg / (altura / 100) ** 2;
@@ -199,7 +204,7 @@
     return Math.abs(m - por100.kcal) > Math.max(40, 0.3 * Math.max(m, por100.kcal));
   }
 
-  const CONTAS = { NUTRIENTES, CAMPOS, ATIVIDADES, PISO, dia, isoDoDia, semAcento, arred, ehNum, lerNum, porGramas, nutriDe, somar, kcalDosMacros, por100DoRotulo,
+  const CONTAS = { NUTRIENTES, CAMPOS, ATIVIDADES, ROTINAS, PISO, dia, isoDoDia, semAcento, arred, ehNum, lerNum, porGramas, nutriDe, somar, kcalDosMacros, por100DoRotulo,
     metaDoDia, idade, calcularMeta, indexar, buscar, chaveDe, recentes, expandir, consultaOff, doOff, rascunhoOff, lerCodigo, estranho };
   if (typeof module !== 'undefined' && module.exports) { module.exports = CONTAS; return; }
 

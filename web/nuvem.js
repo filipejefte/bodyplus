@@ -139,7 +139,7 @@
       : 'Este aparelho sai da nuvem; o plano de lá continua para os outros aparelhos.';
     if (!confirm(`Voltar ao plano que estava neste aparelho antes de ${hora(a.em)}? ${aviso} O que mudou aqui depois disso se perde.`)) return;
     clearTimeout(timer);
-    if (!mesmaNuvem) { conf = a.conf; cred = null; }
+    if (!mesmaNuvem) { conf = a.conf; cred = null; viuPlano = viuRegistros = false; }
     if (conf) conf.pendente = true;
     situacao = conf ? 'pendente' : 'desligada';
     antesTxt = null;
@@ -185,7 +185,7 @@
     aplicando = true;                          // a troca salva no navegador: não é edição para mandar de volta
     try { A.substituir(r.estado); } finally { aplicando = false; }
     Object.assign(conf, { versao: r.versao, em: r.em, pendente: false });
-    situacao = 'salvo';
+    situacao = 'salvo'; viuPlano = true;
     guardar();
   }
 
@@ -207,7 +207,7 @@
       if (r.status !== 200) throw new Error(r.j.erro || 'a nuvem respondeu ' + r.status);
       if (!Number.isInteger(r.j.versao)) throw new Error('resposta incompleta da nuvem');
       Object.assign(conf, { versao: r.j.versao, em: r.j.em });
-      situacao = 'salvo'; deuCerto = true;
+      situacao = 'salvo'; deuCerto = viuPlano = true;
     } catch (e) {
       if (conf !== minha) return;
       conf.pendente = true; situacao = 'erro'; detalhe = e.message;
@@ -225,6 +225,7 @@
   // Worker aceita 1,5 milhão: dividir por ano antes de o diário completar três.
   // ---------------------------------------------------------------------
   let regSituacao = 'salvo', regDetalhe = '', regTimer = null, regOcupado = false, regDeNovo = false, regEmCurso = null;
+  let viuPlano = false, viuRegistros = false; // já conferiu cada um com a nuvem desde que a página abriu ou voltou para a frente
   let regPendente = false;                    // algo mudou aqui e ainda não entrou num envio
   function agendarRegistros(ms) { clearTimeout(regTimer); regTimer = setTimeout(sincronizarRegistros, ms); }
 
@@ -296,6 +297,7 @@
         break;
       }
       regSituacao = regPendente ? 'pendente' : 'salvo';
+      viuRegistros = true;
       clearTimeout(pesoTimer);
       if (erroPeso()) pesoTimer = setTimeout(sincronizarRegistros, 60000);   // temporizador próprio: não atrasa outro envio
     } catch (e) {
@@ -332,7 +334,7 @@
         aplicarRemoto(r);
         A.toast('Plano atualizado com o que foi salvo em outro aparelho.', 4000);
       } else if (conf.pendente) agendar(500);
-      else { situacao = 'salvo'; render(); }
+      else { situacao = 'salvo'; viuPlano = true; render(); }
     } catch (e) {
       if (conf !== minha) return;
       situacao = 'erro'; detalhe = e.message; render();
@@ -382,7 +384,7 @@
   }
 
   async function ativar() {
-    conf = { codigo: novoCodigo(), versao: 0, pendente: true }; cred = null;
+    conf = { codigo: novoCodigo(), versao: 0, pendente: true }; cred = null; viuPlano = viuRegistros = false;
     await enviar();
     if (situacao === 'erro') {                 // não chegou na nuvem: volta a desligada
       const msg = detalhe; clearTimeout(timer); conf = null; cred = null; situacao = 'desligada'; guardar();
@@ -403,7 +405,7 @@
       if (!r) throw new Error('nenhum plano salvo com esse código');
       if (A.temTreinos() && !confirm('Abrir o plano da nuvem troca os treinos deste aparelho pelos de lá (o daqui fica guardado para voltar). Continuar?')) throw new Error('');
       const guardou = guardarAntes(conf);
-      conf = { codigo: novo, versao: 0, pendente: false };
+      conf = { codigo: novo, versao: 0, pendente: false }; viuRegistros = false;
       aplicarRemoto(r);
       sincronizarRegistros();
       A.toast('Pronto: este aparelho usa o plano da nuvem e salva nela sozinho.' + (guardou ? GUARDADO : ''), guardou ? 7000 : 4000);
@@ -478,6 +480,14 @@
   /** Para a tela de peso (pesagem automática). */
   Object.assign(API, {
     abrir,
+    /** Este aparelho está igual à nuvem? Sem nuvem ligada, sim: não há com quem comparar. */
+    emDia: () => !conf || (viuPlano && viuRegistros && situacao === 'salvo' && regSituacao === 'salvo' && !conf.pendente && !conflito),
+    ligada: () => !!conf,
+    /** Pergunta de novo à nuvem (o plano pode ter mudado em outro aparelho com esta página aberta) e responde como emDia. */
+    async conferirAgora() {
+      if (conf) { viuPlano = false; await conferir(); await regEmCurso; }
+      return API.emDia();
+    },
     /** {nuvem, ligada, parou (estava ligada com a nuvem desligada ou outro código), url, ultimo: {data, kg}, recebidos, erro} */
     async pesagem() {
       await R.pronto;
@@ -519,7 +529,7 @@
     if (!conf) return;
     if (document.visibilityState === 'hidden' && regPendente) sincronizarRegistros();
     if (document.visibilityState === 'hidden' && conf.pendente) { clearTimeout(timer); enviar(true); }
-    if (document.visibilityState === 'visible') conferir();
+    if (document.visibilityState === 'visible') { viuPlano = viuRegistros = false; conferir(); }
   });
 
   function abrir() { $('.menu').open = false; render(); $('#nuvem').showModal(); }

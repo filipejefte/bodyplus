@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Body+ · envio ao Garmin",
-  "version": "1.1",
-  "description": "Envia os treinos do Body+ para o Garmin Connect com a sessão já logada no navegador, sem colar script.",
+  "version": "1.2",
+  "description": "Envia os treinos do Body+ para o Garmin Connect e lê as calorias dos treinos feitos, com a sessão já logada no navegador.",
   "permissions": ["scripting", "storage"],
   "host_permissions": ["https://connect.garmin.com/*"],
   "background": { "service_worker": "background.js" },

@@ -5,12 +5,13 @@
  *   diario    {data, refeicao: 'r1'…'r6', alimento, nome, marca, base, qtd, medida, g, por100}   ou, na adição rápida, {nutri}
  *   alimento  o que a pessoa criou, ou trouxe do Open Food Facts     medidas   {alimento, nome, g}: medida própria num alimento da tabela
  *   refeicao  {nome, itens}: a marmita de sempre                     meta      {desde, kcal, proteina, carbo, gordura}
+ *             com `treino` (1, 0.75 ou 0.5) a meta é a do dia SEM treino, e o gasto do treino do dia entra por cima (web/gasto.js)
  *   corpo     dados do cálculo da meta                               refeicoes os nomes das seis refeições
  * O item guarda uma cópia dos valores: corrigir um alimento não muda os dias que já passaram.
  */
 (function () {
   'use strict';
-  const A = window.BodyApp, R = window.BodyRegistros, C = window.BodyAlimentos, K = window.BodyCamera;
+  const A = window.BodyApp, R = window.BodyRegistros, C = window.BodyAlimentos, K = window.BodyCamera, G = window.BodyGasto;
   const $ = (s) => document.querySelector(s);
   const MACROS = ['proteina', 'carbo', 'gordura'];
   const NOMES_PADRAO = ['Café da manhã', 'Almoço', 'Jantar', 'Lanches', '', ''];
@@ -46,7 +47,9 @@
   const nomes = () => { const r = R.um('refeicoes'); return SLOTS.map((_, i) => (r && r.nomes ? r.nomes[i] || '' : NOMES_PADRAO[i])); };
   const nomeRef = (slot) => nomes()[SLOTS.indexOf(slot)] || 'Refeição ' + (SLOTS.indexOf(slot) + 1);
   const doDia = (data) => R.lista('diario').filter((i) => i.data === data).sort((a, b) => ((a.criado || '') < (b.criado || '') ? -1 : 1));
-  const meta = (data) => C.metaDoDia(R.lista('meta'), data);
+  /** A meta escolhida (`metaBase`) e a que vale no dia, com o treino dentro (`meta`). */
+  const metaBase = (data) => C.metaDoDia(R.lista('meta'), data);
+  const meta = (data) => G.meta(metaBase(data), data);
   let medidasPor = null;                       // refeito a cada mudança nos registros
   function medidasDe(id) {
     if (!medidasPor) { medidasPor = new Map(); for (const m of R.lista('medidas')) medidasPor.set(m.alimento, [...(medidasPor.get(m.alimento) || []), { nome: m.nome, g: m.g }]); }
@@ -96,7 +99,44 @@
     $('#nutri-data').value = UI.data;
     $('#nutri-hoje').hidden = UI.data === hoje();
     renderResumo(itens);
+    renderTreino();
     renderRefeicoes(itens);
+  }
+
+  // ------------------------------------------------------------------ treino do dia
+  const sinal = (v) => (v > 0 ? '+' : '') + kcal(v);
+  function linhaTreino(i, parte, fechado) {
+    const real = i.fonte === 'garmin', nao = i.fonte === 'naofiz', zero = nao || i.fonte === 'faltou';
+    const como = nao ? 'não feito' : zero ? 'não apareceu no Garmin' : real ? ['Garmin', i.min && `${num(i.min, 0)} min`, i.km && `${num(i.km)} km`, i.estimado && 'calorias estimadas'].filter(Boolean).join(' · ')
+      : `previsto${parte < 1 ? `, gasto de uns ${kcal(i.kcal)} kcal` : ''}`;
+    const li = el('li', { class: zero && 'nao-feito' }, el('span', {}, i.nome, el('small', {}, como)), el('b', {}, zero ? '0' : sinal(i.kcal * parte)));
+    if (!real && !fechado && UI.data <= hoje()) {   // dia fechado: vale o que o Garmin mostrou
+      const b = el('button', { type: 'button', class: 'btn-mini', 'data-treino': i.chave, 'aria-label': nao ? `Contar ${i.nome} de novo` : `Não fiz ${i.nome}` }, nao ? 'Contar de novo' : 'Não fiz');
+      b.addEventListener('click', async () => {
+        try { await G.marcar(UI.data, i.chave, nao); } catch (e) { falhou(e); }
+      });
+      li.append(b);
+    }
+    return li;
+  }
+  function renderTreino() {
+    const m = metaBase(UI.data), caixa = $('#nutri-treino'), l = G.leitura;
+    caixa.hidden = !(m && m.treino);
+    if (caixa.hidden) return;
+    const d = G.doDia(UI.data), cheia = G.metaComTreino(m, d.kcal);
+    const foco = document.activeElement && document.activeElement.dataset.treino;
+    $('#nutri-treino-lista').replaceChildren(...d.itens.map((i) => linhaTreino(i, m.treino, d.fechado)));
+    if (foco) { const f = document.querySelector(`[data-treino="${CSS.escape(foco)}"]`); if (f) f.focus(); }
+    $('#nutri-treino-soma').textContent = !d.itens.length ? 'Sem treino neste dia: vale a meta de base.'
+      : cheia.mais ? `Meta: ${kcal(m.kcal)} do dia sem treino e ${kcal(cheia.mais)} do treino.` : `Meta: ${kcal(m.kcal)}, a do dia sem treino.`;
+    const amanha = C.isoDoDia(C.dia(hoje()) + 1), ma = metaBase(amanha), da = UI.data === hoje() && ma && ma.treino ? G.doDia(amanha) : null;
+    $('#nutri-amanha').textContent = !da ? '' : da.itens.length ? `Amanhã: ${da.itens.map((i) => i.nome).join(' e ')}. Meta de ${kcal(G.metaComTreino(ma, da.kcal).kcal)} kcal.` : `Amanhã: sem treino. Meta de ${kcal(ma.kcal)} kcal.`;
+    const b = $('#nutri-garmin'), ocupado = l.estado === 'lendo' || l.estado === 'login';
+    b.hidden = G.extensao !== 'sim';
+    b.toggleAttribute('aria-disabled', l.estado === 'lendo');   // e não disabled: quem usa o teclado perderia o lugar
+    b.textContent = l.estado === 'lendo' ? 'Lendo o Garmin…' : 'Buscar treinos no Garmin';
+    $('#nutri-garmin-nota').textContent = G.extensao === 'velha' ? 'Para ler as calorias do Garmin, recarregue a extensão do Body+ na página de extensões do navegador e depois esta página.' : l.texto;
+    $('#nutri-garmin-nota').classList.toggle('aviso-txt', !ocupado && l.estado === 'erro');
   }
 
   function renderResumo(itens) {
@@ -664,14 +704,76 @@
 
   // ------------------------------------------------------------------ metas
   const METAS = ['kcal', ...MACROS];
-  const textoMetas = () => METAS.map((k) => $('#meta-' + k).value.trim()).join('|');
+  /** Os quatro campos num texto só, no formato em que a janela os escreve: "160.5" e "160,50" são o mesmo número. */
+  const textoMetas = () => METAS.map((k) => { const c = campoNum('#meta-' + k); return c.ruim ? c.txt : c.v ? paraCampo(c.v) : ''; }).join('|');
+  const parteTreino = () => ($('#meta-treino').checked ? Number($('#meta-parte').value) : 0);
+  /**
+   * Ligar "acompanhar o treino" tira da meta a média dos treinos, que passa a entrar só no dia em que há treino: a semana soma o mesmo.
+   * Desligar devolve. A proteína fica; muda o carboidrato, e a gordura só quando ele acabaria.
+   * A meta guarda a média usada (`media`) e os números de antes (`antes`): quando a pessoa desligar, o plano pode já ser outro.
+   * Se a base saiu da calculadora (`calculada`), nada foi tirado dela: vale sempre a média de agora.
+   */
+  function trocarParte() {
+    const parte = parteTreino(), antes = UI.parte, eram = campoNum('#meta-kcal').v || 0, igual = !!UI.antesDoTreino && textoMetas() === UI.antesDoTreino.depois;
+    if (!antes && textoMetas() !== UI.desligou) UI.calculada = false;   // desligou e escreveu outra meta: ela já não é a da calculadora
+    const media = UI.mediaTreino || (!UI.calculada && (antes || igual) ? UI.mediaUsada : 0);   // o plano acabou: só serve para desfazer o que ela tirou
+    UI.parte = parte;
+    // sem edição no meio, a conta parte sempre dos números de antes de ligar: ir e voltar não perde nada no arredondamento
+    if (!igual) UI.antesDoTreino = antes || UI.calculada ? null : { valores: Object.fromEntries(METAS.map((k) => [k, $('#meta-' + k).value])) };
+    const o = UI.antesDoTreino;
+    if (o) METAS.forEach((k) => { $('#meta-' + k).value = o.valores[k]; });
+    const muda = (o ? 0 : Math.round((UI.calculada ? media : UI.mediaUsada) * antes)) - Math.round(media * parte), v = campoNum('#meta-kcal').v, c = campoNum('#meta-carbo').v, g = campoNum('#meta-gordura').v;
+    let daGordura = 0;
+    if (muda && v) {
+      $('#meta-kcal').value = paraCampo(Math.max(0, Math.round(v + muda)));
+      const novo = c ? Math.max(Math.min(c, 50), Math.round(c + muda / 4)) : 0;   // com pouco carboidrato, para em 50 g e o resto sai da gordura
+      if (c) $('#meta-carbo').value = paraCampo(novo);
+      daGordura = c && g ? Math.round(((c - novo) * 4 + muda) / -9) : 0;
+      if (daGordura > 0) $('#meta-gordura').value = paraCampo(Math.max(Math.min(g, 30), Math.round(g - daGordura)));
+    }
+    if (o) o.depois = textoMetas();
+    if (parte) UI.mediaUsada = media;
+    const foi = (campoNum('#meta-kcal').v || 0) - eram;
+    UI.nota = { campos: textoMetas(), texto: parte && !antes && foi < 0 ? `Tirei ${kcal(-foi)} kcal da meta de cima: é o que os seus treinos somam por dia, em média, e agora entra só quando você treina. A semana soma o mesmo.${daGordura > 0 ? ' Parte saiu da gordura, para não acabar com o carboidrato.' : ''}`
+      : parte && antes && foi ? `Refiz a meta de cima para essa parte, com a média dos seus treinos: ${kcal(media)} kcal por dia.`
+        : !parte && foi > 0 ? `Devolvi ${kcal(foi)} kcal, o que os treinos somavam por dia, em média. A meta de cima volta a ser a mesma todos os dias.`
+          : !parte && !o && v ? 'A meta de cima é a do dia sem treino. Para incluir os treinos, calcule de novo aqui embaixo.' : '' };
+    if (!parte) { UI.desligou = textoMetas(); if (foi > 0) UI.calculada = false; }   // os treinos voltaram para dentro: é uma meta comum
+    $('#calc-resultado').hidden = true;        // cita o número antigo
+    if (!antes !== !parte) { UI.dia[antes ? 'rotina' : 'atividade'] = $('#calc-atividade').value; opcoesAtividade(); }
+    somaMetas();
+  }
+  function opcoesAtividade() {
+    const com = parteTreino() > 0;
+    $('#calc-atividade-nome').replaceChildren(com ? 'Seu dia ' : 'Atividade ', el('small', {}, com ? '(fora dos treinos)' : '(contando os treinos)'));
+    $('#calc-atividade').replaceChildren(...(com ? C.ROTINAS : C.ATIVIDADES).map(([v, nome]) => el('option', { value: v }, nome)));
+    $('#calc-atividade').value = com ? UI.dia.rotina : UI.dia.atividade;
+  }
+  function previaTreino(v) {
+    const parte = parteTreino(), media = UI.mediaTreino, tirou = Math.round(media * parte);
+    $('#meta-kcal-nome').textContent = parte ? 'Calorias sem treino' : 'Calorias por dia';
+    $('#meta-treino-mais').hidden = !parte;
+    $('#meta-treino-nota').textContent = UI.nota && UI.nota.texto && UI.nota.campos === textoMetas() ? UI.nota.texto
+      : !parte ? 'A meta sobe no dia de treino e desce no de descanso, pelo seu plano. No computador, com a extensão do Body+, o botão “Buscar treinos no Garmin” troca o previsto pelo gasto real.'
+      : !media && A.exemplo() ? 'Os treinos que estão na página são só um exemplo e não entram na meta. Monte ou importe o seu plano em Treinos.'
+      : !media ? 'Não achei treinos com data no plano desta semana em diante. A meta só muda quando houver um. Se a meta de cima já contava os treinos, calcule de novo aqui embaixo.'
+        : `Seus treinos dão, em média, ${kcal(tirou)} kcal por dia, somadas só no dia em que acontecem.`;
+    if (G.semPeso() && parte) $('#meta-treino-nota').textContent += ' Sem pesagem registrada, estimo o gasto para 70 kg.';
+    $('#meta-semana').replaceChildren(...(parte ? Array.from({ length: 7 }, (_, i) => C.isoDoDia(C.dia(hoje()) + i)).map((d) => {
+      const x = G.doDia(d).kcal, nome = DIAS[new Date(C.dia(d) * 864e5).getUTCDay()];
+      return el('li', { class: [x ? 'com-treino' : '', d === hoje() ? 'e-hoje' : ''].join(' ').trim() || false }, el('span', { 'aria-hidden': 'true' }, nome.slice(0, 3)), el('span', { class: 'sr' }, nome + (x ? ', com treino: ' : ': ')), el('b', {}, v.kcal ? kcal(v.kcal + Math.round(x * parte)) : '–'));
+    }) : []));
+  }
   function abrirMetas() {
-    const m = meta(hoje()) || {}, corpo = R.um('corpo') || {}, pesos = R.lista('peso').sort((a, b) => (a.data < b.data ? -1 : 1));
+    const m = metaBase(hoje()) || {}, corpo = R.um('corpo') || {}, pesos = R.lista('peso').sort((a, b) => (a.data < b.data ? -1 : 1));
     UI.corpo = null;
     METAS.forEach((k) => { $('#meta-' + k).value = paraCampo(m[k]); });
-    UI.metasAntes = { texto: textoMetas(), nomes: nomes() };
+    UI.metasAntes = { texto: textoMetas(), nomes: nomes(), parte: m.treino || 0, media: m.media || 0, calculada: !!m.calculada };
+    $('#meta-treino').checked = !!m.treino; $('#meta-parte').value = String(m.treino || 1);
+    UI.parte = parteTreino(); UI.mediaTreino = G.media(); UI.mediaUsada = m.media || 0; UI.calculada = !!m.calculada; UI.nota = null; UI.antesDoTreino = m.treino && m.antes ? { ...m.antes } : null;
+    UI.dia = { atividade: corpo.atividade || 'moderado', rotina: corpo.rotina || 'sentado' };
     $('#calc-sexo').value = corpo.sexo || ''; $('#calc-nascimento').value = corpo.nascimento || ''; $('#calc-altura').value = paraCampo(corpo.altura);
-    $('#calc-atividade').value = corpo.atividade || 'moderado'; $('#calc-ritmo').value = String(corpo.ritmo || 0);
+    opcoesAtividade(); $('#calc-ritmo').value = String(corpo.ritmo || 0);
     const tend = pesos.length && window.BodyPeso ? window.BodyPeso.tendencia(pesos).pop().tend : 0;
     $('#calc-kg').value = tend ? num(tend, 1) : '';
     $('#calc-erro').textContent = $('#metas-erro').textContent = ''; $('#calc-resultado').hidden = true;
@@ -687,6 +789,7 @@
     const sexo = $('#calc-sexo').value, piso = sexo ? C.PISO[sexo] : C.PISO.f, baixo = v.kcal && v.kcal < piso;
     $('#meta-piso').hidden = !baixo;
     $('#meta-piso').textContent = baixo ? `Abaixo de ${kcal(piso)} kcal por dia é difícil comer tudo de que o corpo precisa. Vale combinar com nutricionista ou médico.` : '';
+    previaTreino(v);
   }
   function lerCorpo() {
     const sexo = $('#calc-sexo').value, nascimento = $('#calc-nascimento').value, altura = C.lerNum($('#calc-altura').value), kg = C.lerNum($('#calc-kg').value);
@@ -702,7 +805,8 @@
     $('#calc-erro').textContent = c.erro ? c.erro[0] : '';
     saida.hidden = !!c.erro;
     if (c.erro) { $(c.erro[1]).focus(); return; }
-    const r = C.calcularMeta(c, hoje());
+    const parte = parteTreino(), extra = parte ? UI.mediaTreino * (1 - parte) : 0;   // a parte do treino que não entra no dia dele fica na meta de base
+    const r = C.calcularMeta({ ...c, extra }, hoje());
     if (r.imc < 18.5 && c.ritmo < 0) {
       $('#calc-erro').textContent = 'Com essa altura e esse peso, você já está abaixo da faixa considerada saudável. Não calculo meta para emagrecer; fale com um profissional.';
       saida.hidden = true;
@@ -710,8 +814,12 @@
     }
     METAS.forEach((k) => { $('#meta-' + k).value = String(r[k]); });
     UI.corpo = c;
+    UI.nota = null; UI.antesDoTreino = null;   // os números agora vêm da conta, não da média tirada
+    UI.calculada = parte > 0;
+    if (parte) UI.mediaUsada = UI.mediaTreino;
+    UI.dia[parte ? 'rotina' : 'atividade'] = c.atividade;
     const semana = Math.abs(r.ritmoReal) < 0.03 ? 'manter o peso' : `${r.ritmoReal < 0 ? 'perder' : 'ganhar'} cerca de ${num(Math.abs(r.ritmoReal), 2)} kg por semana no começo`;
-    saida.textContent = `Gasto estimado: ${kcal(r.gasto)} kcal por dia. Com ${kcal(r.kcal)}, a conta é ${semana}.` + (r.noPiso ? ` O ritmo pedido daria ${kcal(r.pedida)} kcal; parei no mínimo de ${kcal(C.PISO[c.sexo])}.` : '')
+    saida.textContent = `Gasto estimado${extra ? ', com a parte dos treinos que não entra no dia' : parte ? ', sem os treinos' : ''}: ${kcal(r.gasto)} kcal por dia. Com ${kcal(r.kcal)}, a conta é ${semana}.` + (r.noPiso ? ` O ritmo pedido daria ${kcal(r.pedida)} kcal; parei no mínimo de ${kcal(C.PISO[c.sexo])}.` : '')
       + (r.rapido ? ' Esse ritmo passa de 1% do seu peso por semana: rápido demais para preservar músculo.' : '');
     somaMetas();
     saida.focus();                             // e não um campo: no celular o teclado cobriria o resultado
@@ -727,12 +835,17 @@
     if (!v.kcal && MACROS.some((k) => v[k])) { erro.textContent = 'Defina também as calorias.'; $('#meta-kcal').focus(); return; }
     if (v.kcal && (v.kcal < 500 || v.kcal > 10000)) { erro.textContent = 'A meta de calorias precisa ficar entre 500 e 10.000.'; $('#meta-kcal').focus(); return; }
     // só o que a pessoa mexeu nesta janela: a meta ou os nomes podem ter mudado em outro aparelho enquanto ela estava aberta
-    const antes = meta(hoje()) || {}, atuais = nomes();
-    if (textoMetas() !== UI.metasAntes.texto && METAS.some((k) => (antes[k] || 0) !== (v[k] || 0))) novos.push({ id: 'meta:' + hoje(), tipo: 'meta', desde: hoje(), ...v });
+    const antes = metaBase(hoje()) || {}, atuais = nomes(), parte = v.kcal ? parteTreino() : 0;
+    if (parteTreino() && !v.kcal) { erro.textContent = 'Para acompanhar o treino, defina as calorias do dia sem treino.'; $('#meta-kcal').focus(); return; }
+    const media = parte ? UI.mediaUsada : 0, mexeu = textoMetas() !== UI.metasAntes.texto || parte !== UI.metasAntes.parte || (parte && (media !== UI.metasAntes.media || UI.calculada !== UI.metasAntes.calculada));
+    if (mexeu && ((antes.treino || 0) !== parte || (antes.media || 0) !== media || (parte && !!antes.calculada !== UI.calculada) || METAS.some((k) => (antes[k] || 0) !== (v[k] || 0)))) novos.push({ id: 'meta:' + hoje(), tipo: 'meta', desde: hoje(), ...v, ...(parte ? { treino: parte, media, ...(UI.calculada ? { calculada: true } : {}), ...(UI.antesDoTreino && UI.antesDoTreino.depois === textoMetas() ? { antes: UI.antesDoTreino } : {}) } : {}) });
     const ns = SLOTS.map((s, i) => { const n = $('#nome-' + s).value.trim(); return n === UI.metasAntes.nomes[i] ? atuais[i] : n; });
     if (!ns.some(Boolean)) { erro.textContent = 'Deixe pelo menos uma refeição com nome.'; $('#nome-r1').closest('details').open = true; $('#nome-r1').focus(); return; }
     if (ns.some((n, i) => n !== atuais[i])) novos.push({ id: 'refeicoes', tipo: 'refeicoes', nomes: ns });
-    if (UI.corpo) { const { kg, ...corpo } = UI.corpo; novos.push({ id: 'corpo', tipo: 'corpo', ...corpo }); }
+    if (UI.corpo) {
+      const { kg, atividade, ...corpo } = UI.corpo;
+      novos.push({ id: 'corpo', tipo: 'corpo', ...corpo, ...UI.dia });
+    }
     try {
       if (novos.length) await R.salvar(...novos);
       UI.corpo = null;
@@ -744,7 +857,6 @@
   // ------------------------------------------------------------------ eventos
   montarCampos('#rapida-campos', 'rapida-', PRINCIPAIS);
   montarCampos('#criar-campos', 'criar-', C.NUTRIENTES);
-  $('#calc-atividade').replaceChildren(...C.ATIVIDADES.map(([v, nome]) => el('option', { value: v }, nome)));
   $('#nomes-refeicoes').replaceChildren(...SLOTS.map((s, i) => el('label', { class: 'campo' }, el('span', {}, `${i + 1}ª refeição`), el('input', { id: 'nome-' + s, maxlength: 30, autocomplete: 'off' }))));
   $('#calc-nota').textContent = 'Estimativa pela fórmula de Mifflin-St Jeor, para adultos. Não serve na gravidez, na amamentação nem para quem tem ou teve transtorno alimentar: nesses casos, fale com um profissional. Confira em 3 ou 4 semanas com a tendência do peso.';
 
@@ -850,12 +962,22 @@
   $('#guardar-form').addEventListener('submit', umaVez(guardarRefeicao));
   document.querySelectorAll('[data-cancelar]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
   $('#metas-form').addEventListener('submit', umaVez(salvarMetas));
-  $('#metas-form').addEventListener('input', somaMetas);
+  // os dois mudam a conta inteira: `change`, e não `input`, para não rodar duas vezes no mesmo toque
+  $('#metas-form').addEventListener('input', (e) => { if (e.target.id !== 'meta-treino' && e.target.id !== 'meta-parte') somaMetas(); });
+  $('#meta-treino').addEventListener('change', trocarParte);
+  $('#meta-parte').addEventListener('change', trocarParte);
+  $('#nutri-garmin').addEventListener('click', () => G.buscar());
   $('#calc-ok').addEventListener('click', calcular);
   // Enter dentro do cálculo calcula; sem isto ele salvaria as metas
   $('#calculo').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); calcular(); } });
 
+  // espera a nuvem trazer o plano e os registros de outro aparelho: o que for guardado aqui não muda mais
+  let demoraCongelar = 0;
+  const congelar = () => { clearTimeout(demoraCongelar); demoraCongelar = setTimeout(() => G.congelar(metaBase).catch((e) => console.error('Body+ treino:', e)), 10000); };
   document.addEventListener('bodyplus:registros', () => { medidasPor = null; render(); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') render(); else pausarCamera(); });
-  R.pronto.then(() => { render(); $('#nutri-sem-guardar').hidden = R.guardando(); });
+  document.addEventListener('bodyplus:gasto', () => render());   // o plano mudou
+  document.addEventListener('bodyplus:garmin', renderTreino);    // a leitura do Garmin andou: o resto da tela é o mesmo
+  document.addEventListener('bodyplus:nuvem', () => congelar());
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(); congelar(); } else pausarCamera(); });
+  R.pronto.then(() => { render(); congelar(); $('#nutri-sem-guardar').hidden = R.guardando(); });
 })();

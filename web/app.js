@@ -237,11 +237,12 @@
   const estadoVazio = () => novoEstado('', { cardio: [], musculacao: [], depara: clone(window.TH_DEPARA_PADRAO || []) });
 
   /** Quem abre o Body+ pela primeira vez (fora do seu PC): 3 corridas e um ABC simples, a partir de hoje. */
+  const NOTA_EXEMPLO = 'Leve: dá para conversar correndo.';   // também identifica o exemplo já salvo: não mude o texto
   function estadoExemplo() {
     const dia = (n) => B.addDias(hoje, n);
     const corrida = (n, campos) => ({ _id: novoId(), data: dia(n), esporte: 'corrida', aquecimento_min: 5, desaquecimento_min: 5, ...campos });
     const cardio = [
-      corrida(0, { tipo: 'contínuo', esforco_min: 30, esforco_zona: 2, notas: 'Leve: dá para conversar correndo.' }),
+      corrida(0, { tipo: 'contínuo', esforco_min: 30, esforco_zona: 2, notas: NOTA_EXEMPLO }),
       corrida(2, { tipo: 'intervalado', aquecimento_min: 10, reps: 6, esforco_min: 1, esforco_zona: 4, recuperacao_min: 2, recuperacao_zona: 1, notas: 'Tiros fortes; recupere trotando ou andando.' }),
       corrida(4, { tipo: 'contínuo', esforco_min: 45, esforco_zona: 2, notas: 'Longo e confortável.' }),
     ];
@@ -1430,6 +1431,9 @@
       iniciar(estado);
     },
     treinos: () => (D.treinos || []),
+    /** Ainda é o plano de exemplo, sem nenhuma edição? */
+    exemplo: () => !!S && !S.fonte && ((S.base.cardio || [])[0] || {}).notas === NOTA_EXEMPLO
+      && JSON.stringify([S.atual.cardio, S.atual.musculacao]) === JSON.stringify([S.base.cardio, S.base.musculacao]),
     linhas: () => S.atual,
     exercicios: () => [...new Set((S.atual.depara || []).map((d) => String(d.exercicio_pt || '').trim()).filter(Boolean))],
     /** Roda `mudar(S.atual)` e devolve uma função que desfaz. */

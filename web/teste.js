@@ -138,6 +138,64 @@ const P = require('./peso.js');
   assert.deepStrictEqual(P.marcasEixo(78.2, 81.9), [78, 79, 80, 81, 82]);
 }
 
+// Treino na meta: estimativa, leitura do Garmin e quem vale quando os dois existem
+{
+  const G = require('./gasto.js'), hoje = '2026-06-10';   // quarta
+  const cardio = (r) => ({ ...B.montarPlano({ cardio: [{ _id: 'x', data: hoje, aquecimento_min: 0, desaquecimento_min: 0, ...r }] })[0] });
+  const km10 = cardio({ tipo: 'distância', distancia_km: 10 }), h1 = cardio({ tipo: 'contínuo', esforco_min: 60 }), tiros = cardio({ tipo: 'intervalado', reps: 10, esforco_min: 4, recuperacao_min: 2 });
+  assert.deepStrictEqual([km10, h1, tiros].map((t) => G.estimar(t, 70)), [630, 530, 530], '0,9 kcal/kg/km e 7,5 kcal/kg/h; a repetição conta inteira');
+  assert.strictEqual(G.estimar({ ...km10, payload: null }, 70), 0, 'treino com problema não soma');
+  assert.strictEqual(G.estimar(km10, 70, { corrida: { km: 60, hora: 500, sessao: 1 } }), 600, 'a média da pessoa vale mais que a tabela');
+  assert(['virtual_run', 'obstacle_run', 'ultra_run', 'run'].every((k) => G.familiaGarmin(k) === 'corrida') && G.familiaGarmin('e_bike_fitness') === 'bike');
+  const remo = cardio({ tipo: 'distância', distancia_km: 5, esporte: 'cardio' });
+  assert.strictEqual(G.estimar(remo, 70), 140, 'por distância numa modalidade sem gasto por km: 6 min por km');
+  assert.deepStrictEqual(['treadmill_running', 'open_water_swimming', 'mountain_biking', 'strength_training', 'indoor_cardio', 'walking', 'hiking', 'soccer', null, 'horseback_riding'].map(G.familiaGarmin),
+    ['corrida', 'natacao', 'bike', 'musculacao', 'cardio', 'caminhada', 'trilha', 'outro', 'outro', 'outro']);
+  for (const [k] of Object.entries(B.ESPORTES)) assert(G.GASTO[k], 'modalidade sem gasto: ' + k);
+
+  const at = (id, inicio, tipo, kcal, repouso, seg = 3600, extra) => ({ id, pai: null, nome: ' Corrida  no parque ', tipo, inicio, seg, metros: 10000, kcal, repouso, ...extra });
+  const regs = G.registrosDoGarmin([at(2, '2026-06-10 18:00:00', 'running', 700, 70), at(1, '2026-06-10 07:05:00', 'strength_training', 0, null, 1800, { metros: 0 }), at(3, '2026-06-09 23:59:59', 'running', 500, undefined),
+    at(4, '2026-06-10 18:00:00', 'running', 100, 10, 60, { pai: 2 }), at(5, '2026-05-01 07:00:00', 'running', 100, 10)], { desde: '2026-06-08', ate: hoje, hoje, kg: 70 });
+  assert.deepStrictEqual(regs.map((r) => [r.id, r.fechado, r.treinos.map((t) => t.kcal)]), [['gasto:2026-06-08', true, []], ['gasto:2026-06-09', true, [430]], ['gasto:2026-06-10', false, [88, 630]]], 'sem o repouso, sem a parte do triatlo, na ordem do dia');
+  assert.deepStrictEqual(regs[2].treinos[0], { nome: 'Corrida no parque', familia: 'musculacao', hora: '07:05', min: 30, km: 0, kcal: 88, estimado: true });
+  assert(G.igual(regs[0], JSON.parse(JSON.stringify(regs[0]))) && !G.igual(regs[0], { ...regs[0], fechado: false }) && !G.igual(undefined, regs[0]));
+
+  const fecha = (h, ...l) => G.registrosDoGarmin(l, { desde: '2026-06-08', ate: h, hoje: h, kg: 70 }).map((r) => r.fechado);
+  assert.deepStrictEqual(fecha(hoje), [true, false, false], 'ontem sem atividade de hoje: o relógio pode não ter sincronizado');
+  assert.deepStrictEqual(fecha(hoje, at(1, '2026-06-10 07:00:00', 'running', 100, 10)), [true, true, false]);
+  const p = (chave, familia, kcal) => ({ chave, nome: chave, familia, kcal }), plano = [p('a', 'corrida', 600), p('b', 'musculacao', 200)], real = (...ts) => ({ treinos: ts.map(([familia, kcal]) => ({ nome: 'g', familia, kcal })) });
+  const soma = (x) => G.juntar({ plano, ...x }).kcal;
+  assert.strictEqual(soma({}), 800);
+  assert.strictEqual(soma({ gasto: real(['corrida', 650]) }), 850, 'o real entra no lugar do previsto; a musculação ainda vem');
+  assert.strictEqual(soma({ gasto: { ...real(['corrida', 650]), fechado: true } }), 650, 'o dia acabou sem musculação');
+  assert.strictEqual(soma({ gasto: real(['caminhada', 100]) }), 900, 'caminhada não é a corrida do plano');
+  assert.strictEqual(soma({ gasto: real(['outro', 100]) }), 300, 'atividade sem tipo conhecido ocupa o lugar de uma do plano');
+  assert.strictEqual(soma({ gasto: real(['corrida', 300], ['corrida', 300], ['musculacao', 150]) }), 750);
+  assert.strictEqual(soma({ naofiz: ['a'] }), 200);
+  assert.strictEqual(soma({ naofiz: ['a'], gasto: real(['corrida', 650]) }), 850, 'disse que não fez, mas o Garmin mostrou');
+  assert.strictEqual(G.juntar({}).kcal, 0);
+  const dia = (pl, ...ts) => G.juntar({ plano: pl.map((x, i) => p('k' + i, ...x)), gasto: real(...ts) }).kcal;
+  assert.deepStrictEqual([dia([['corrida', 720], ['hiit', 280]], ['hiit', 250]), dia([['hiit', 280], ['corrida', 720]], ['hiit', 250])], [970, 970], 'a ordem do plano não muda nada');
+  assert.strictEqual(dia([['corrida', 1000], ['corrida', 300]], ['corrida', 290]), 1290, 'a leve feita não apaga o longo');
+  assert.strictEqual(dia([['yoga', 90], ['mobilidade', 20]], ['mobilidade', 20]), 110);
+  assert.strictEqual(dia([['hiit', 280], ['corrida', 720]], ['caminhada', 80]), 1080, 'a caminhada não é o HIIT');
+  assert.strictEqual(dia([['trilha', 500]], ['caminhada', 450]), 450);
+  assert.strictEqual(dia([['outro', 200]], ['corrida', 300]), 300);
+  assert.strictEqual(G.juntar({ plano: [p('n', 'natacao', 170), p('b', 'bike', 840), p('c', 'corrida', 630), p('f', 'musculacao', 200)], gasto: { treinos: [{ familia: 'outro', multi: true, kcal: 1640 }] } }).kcal, 1840, 'o triatlo inteiro ocupa as três partes');
+  assert.deepStrictEqual(G.juntar({ plano, naofiz: ['b'], gasto: { treinos: [], fechado: true } }).itens.map((i) => i.fonte), ['faltou', 'naofiz']);
+
+  const m = { kcal: 2000, proteina: 130, carbo: 220, gordura: 60, treino: 0.5 };
+  assert.deepStrictEqual(G.metaComTreino(m, 600), { ...m, kcal: 2300, carbo: 295, base: 2000, mais: 300 });
+  assert.deepStrictEqual([G.metaComTreino(null, 5), G.metaComTreino({ kcal: 1 }, 5).kcal], [null, 1]);
+  assert.strictEqual(G.mediaPorDia((d) => (d >= '2026-06-08' && d <= '2026-06-14' ? 300 : 0), hoje, 4), 300, 'semana sem treino não puxa a média');
+  assert.strictEqual(G.mediaPorDia((d) => (d >= '2026-06-01' && d <= '2026-06-07' ? 300 : 0), hoje, -4), 300);
+  assert.strictEqual(G.mediaPorDia(() => 0, hoje, 4), 0);
+  assert.strictEqual(G.mediaPorDia((d) => (d < '2026-05-31' ? null : d < '2026-06-01' ? 1000 : 300), hoje, -4), 300, 'semana lida pela metade não entra');
+  const g = (data, kcal, km) => ({ data, treinos: [{ familia: 'corrida', min: 60, km, kcal }] });
+  assert.deepStrictEqual(G.medias([g('2026-06-01', 600, 10), g('2026-06-02', 500, 10), g('2026-06-03', 700, 10), g('2026-01-01', 9999, 10)], hoje).corrida, { sessao: 600, hora: 600, km: 60 });
+  assert.deepStrictEqual(G.medias([g('2026-06-01', 600, 10), g('2026-06-02', 500, 10)], hoje), {});
+}
+
 // Alimentos: tabela, busca, porções, somas e metas
 const C = require('./alimentos.js');
 {
@@ -177,6 +235,7 @@ const C = require('./alimentos.js');
   const h = { sexo: 'm', nascimento: '1996-06-10', altura: 180, kg: 70, atividade: 'sedentario', ritmo: 0 }, m = { ...h, sexo: 'f', altura: 165, kg: 60 };
   assert.deepStrictEqual([C.calcularMeta(h, '2026-06-10').repouso, C.calcularMeta(m, '2026-06-10').repouso], [1680, 1320]);
   assert.deepStrictEqual([C.idade('1996-06-10', '2026-06-09'), C.idade('1996-06-10', '2026-06-10')], [29, 30]);
+  assert.strictEqual(C.calcularMeta({ ...m, extra: 155 }, '2026-06-10').gasto - C.calcularMeta(m, '2026-06-10').gasto, 155);
   const r = C.calcularMeta({ ...m, ritmo: -0.75 }, '2026-06-10');
   assert(r.kcal === 1200 && r.noPiso && !r.rapido && Math.abs(C.kcalDosMacros(r) - r.kcal) <= 4, 'para no piso e os macros fecham');
   assert.strictEqual(C.calcularMeta({ ...h, ritmo: -0.5 }, '2026-06-10').pedida, 1466);

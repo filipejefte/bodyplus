@@ -219,6 +219,14 @@
       <p class="nutri-conta"><span id="nutri-rotulo"></span><b id="nutri-kcal"></b><small id="nutri-de"></small></p>
       <div class="nutri-macros" id="nutri-macros"></div>
       <p class="nota" id="nutri-incompleto"></p>
+      <section class="nutri-treino" id="nutri-treino" aria-labelledby="nutri-treino-titulo" hidden>
+        <h3 id="nutri-treino-titulo">Treino do dia</h3>
+        <ul id="nutri-treino-lista"></ul>
+        <p class="nota" id="nutri-treino-soma"></p>
+        <p class="nota" id="nutri-amanha"></p>
+        <button class="btn btn-claro btn-cheio" type="button" id="nutri-garmin" hidden>Buscar treinos no Garmin</button>
+        <p class="nota" id="nutri-garmin-nota" role="status"></p>
+      </section>
       <details class="nutri-mais">
         <summary><span>Mais nutrientes</span><svg class="ic seta" aria-hidden="true"><use href="#i-seta-baixo"/></svg></summary>
         <dl id="nutri-outros"></dl>
@@ -536,13 +544,23 @@
     <h2 id="metas-titulo">Metas e refeições</h2>
     <form id="metas-form" novalidate>
       <div class="qtd-grade">
-        <label class="campo"><span>Calorias por dia</span><span class="com-sufixo"><input id="meta-kcal" inputmode="decimal" autocomplete="off"><i>kcal</i></span></label>
+        <label class="campo"><span id="meta-kcal-nome">Calorias por dia</span><span class="com-sufixo"><input id="meta-kcal" inputmode="decimal" autocomplete="off"><i>kcal</i></span></label>
         <label class="campo"><span>Proteínas <small id="meta-proteina-pct"></small></span><span class="com-sufixo"><input id="meta-proteina" inputmode="decimal" autocomplete="off"><i>g</i></span></label>
         <label class="campo"><span>Carboidratos <small id="meta-carbo-pct"></small></span><span class="com-sufixo"><input id="meta-carbo" inputmode="decimal" autocomplete="off"><i>g</i></span></label>
         <label class="campo"><span>Gorduras <small id="meta-gordura-pct"></small></span><span class="com-sufixo"><input id="meta-gordura" inputmode="decimal" autocomplete="off"><i>g</i></span></label>
       </div>
       <p class="nota" id="meta-soma"></p>
       <p class="aviso-txt" id="meta-piso" hidden></p>
+
+      <div class="meta-treino">
+        <label class="campo campo-check"><input type="checkbox" id="meta-treino" aria-describedby="meta-treino-nota"><span>Acompanhar o treino do dia</span></label>
+        <p class="nota" id="meta-treino-nota" role="status"></p>
+        <div id="meta-treino-mais" hidden>
+          <label class="campo"><span>Quanto do gasto do treino entra na meta</span><select id="meta-parte"><option value="1">Tudo</option><option value="0.75">Três quartos</option><option value="0.5">Metade</option></select></label>
+          <p class="meta-semana-titulo" id="meta-semana-titulo">Meta dos próximos 7 dias, em kcal</p>
+          <ol class="meta-semana" id="meta-semana" aria-labelledby="meta-semana-titulo"></ol>
+        </div>
+      </div>
 
       <details class="nutri-mais" id="calculo">
         <summary><span>Calcular uma sugestão</span><svg class="ic seta" aria-hidden="true"><use href="#i-seta-baixo"/></svg></summary>
@@ -551,7 +569,7 @@
           <label class="campo"><span>Nascimento</span><input type="date" id="calc-nascimento"></label>
           <label class="campo"><span>Altura</span><span class="com-sufixo"><input id="calc-altura" inputmode="numeric" autocomplete="off"><i>cm</i></span></label>
           <label class="campo"><span>Peso atual</span><span class="com-sufixo"><input id="calc-kg" inputmode="decimal" autocomplete="off"><i>kg</i></span></label>
-          <label class="campo campo-largo"><span>Atividade <small>(contando os treinos)</small></span><select id="calc-atividade"></select></label>
+          <label class="campo campo-largo"><span id="calc-atividade-nome"></span><select id="calc-atividade"></select></label>
           <label class="campo campo-largo"><span>Objetivo</span><select id="calc-ritmo">
             <option value="-0.75">Perder 0,75 kg por semana</option><option value="-0.5">Perder 0,5 kg por semana</option><option value="-0.25">Perder 0,25 kg por semana</option>
             <option value="0" selected>Manter o peso</option><option value="0.25">Ganhar 0,25 kg por semana</option></select></label>
@@ -599,6 +617,7 @@
   <script src="web/peso.js"></script>
   <script src="web/alimentos.js"></script>
   <script src="web/camera.js"></script>
+  <script src="web/gasto.js"></script>
   <script src="web/nutricao.js"></script>
   <script src="web/nuvem.js"></script>
   <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});</script>

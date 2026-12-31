@@ -3,12 +3,12 @@
  * A rede vem sempre primeiro, para a página nunca ficar presa numa versão velha; a cópia guardada só
  * entra quando a rede falha ou demora. O Worker (nuvem e assistente) nunca passa por aqui.
  */
-const CACHE = 'bodyplus-4';
+const CACHE = 'bodyplus-5';
 // o leitor de código de barras (web/lib, 1 MB) só é guardado depois do primeiro uso, e fica: a troca de versão não o apaga
 const LEITOR = 'body-leitor';
 const ESPERA_MS = 4000;
 const PAGINA = ['./', 'web/style.css', 'web/builder.js', 'web/depara.js', 'web/pdf-plano.js', 'extensao/uploader.js', 'web/app.js',
-  'web/assistente.js', 'web/registros.js', 'web/peso.js', 'web/alimentos.js', 'web/camera.js', 'web/nutricao.js', 'web/nuvem.js',
+  'web/assistente.js', 'web/registros.js', 'web/peso.js', 'web/alimentos.js', 'web/camera.js', 'web/gasto.js', 'web/nutricao.js', 'web/nuvem.js',
   'assets/icone.svg', 'data/garmin_exercises.json', 'data/alimentos.json'];
 const FONTES = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 

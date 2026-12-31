@@ -143,9 +143,10 @@ acharam o produto ou a marca e duas não trouxeram nada. Por isso "criar pelo r�
 
 ### Meta ligada ao treino
 
-Uma meta base e um ajuste por tipo de dia (descanso, musculação, corrida leve, longo ou tiros),
-aplicado pelo plano. As calorias de exercício vêm de uma fonte só, o Garmin, para não contar o mesmo
-treino duas vezes. A meta calculada precisa de piso e de aviso quando o ritmo escolhido for agressivo.
+Uma meta para o dia sem treino, mais o gasto do treino do dia (tudo, três quartos ou metade). Antes de
+treinar vale a estimativa do plano; quando o Garmin é lido, o gasto real entra no lugar dela, para não
+contar o mesmo treino duas vezes. Só conta o que passa do repouso, e a diferença vira carboidrato: proteína
+e gordura ficam iguais todos os dias. A meta calculada tem piso e avisa quando o ritmo for agressivo.
 
 ### Dados
 
@@ -231,7 +232,9 @@ migrado chega marcado como **não conferido**, com sugestão da TACO quando houv
    foto (Gemini, pelo Worker). De 119 produtos entre os mais vendidos de um supermercado, 70% tinham ficha
    com calorias. Falta conferir num iPhone e medir o acerto do Gemini em rótulos reais.
    A partir daqui dá para largar o MFP.
-7. **Meta por treino** e calorias do Garmin.
+7. **Meta por treino** e calorias do Garmin (construídas em 30/12/2026). A estimativa usa os gastos do
+   Compendium 2024 e, com três ou mais treinos da modalidade em 90 dias, a média da própria pessoa. A leitura
+   roda pela extensão, só no computador. Testada com respostas simuladas; falta conferir numa conta real.
 8. **Assistente** por texto e foto; água, notas, micronutrientes, resumo semanal, receitas.
 
 Usar o Body+ junto com o MFP por duas semanas antes de cancelar.
@@ -249,5 +252,6 @@ Usar o Body+ junto com o MFP por duas semanas antes de cancelar.
 - [Fórum Garmin: peso não vem do Saúde](https://forums.garmin.com/apps-software/mobile-apps-web/f/garmin-connect-mobile-ios/434989/garmin-connect-doesn-t-sync-weight-data)
 - [Withings: ligação com o Garmin](https://support.withings.com/hc/en-us/articles/6251527895313)
 - [Serviços de peso do Garmin, em python-garminconnect](https://github.com/cyberjunky/python-garminconnect)
+- [Compendium of Physical Activities 2024: gasto por atividade](https://pacompendium.com/)
 - [Open Food Facts: API](https://openfoodfacts.github.io/openfoodfacts-server/api)
 - [TBCA: acesso e licença, Jornal da USP](https://jornal.usp.br/?p=268561)
